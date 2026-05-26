@@ -328,6 +328,7 @@ let edges = [];
 // 关系管理视图状态
 let edgesViewMode = 'tree';
 let edgesFlatPage = 1;
+let edgesRootId = null;  // null = 自动找"我"
 const EDGES_PAGE_SIZE = 20;
 
 function buildCategories(rawCategories) {
@@ -353,13 +354,19 @@ async function loadDataFromAPI() {
     categories = buildCategories(catRes.data || []);
     nodes = (nodeRes.data && nodeRes.data.list ? nodeRes.data.list : []).map(n => ({
         id: Number(n.id), name: n.name, categoryId: Number(n.category_id),
+        title: n.title || '', company: n.company || '',
+        phone: n.phone || '', email: n.email || '', wechat: n.wechat || '',
+        avatar: n.avatar || '', tags: n.tags || '', importance: Number(n.importance) || 3,
+        x_pos: Number(n.x_pos) || 0, y_pos: Number(n.y_pos) || 0,
         detail: n.note || '', deleted: !!Number(n.is_deleted)
     }));
     const edgeData = edgeRes.data;
     const edgeList = Array.isArray(edgeData) ? edgeData : (edgeData && edgeData.list ? edgeData.list : []);
     edges = (edgeList || []).map(e => ({
         id: Number(e.id), source: Number(e.source_id), target: Number(e.target_id),
-        label: e.label, type: e.relation_type || 'default', deleted: !!Number(e.is_deleted)
+        label: e.label, type: e.relation_type || 'default',
+        strength: Number(e.strength) || 3, note: e.note || '',
+        deleted: !!Number(e.is_deleted)
     }));
 }
 
@@ -431,26 +438,32 @@ function buildTreeFromMe() {
 }
 
 // ==================== API 写操作 ====================
-async function addNodeAPI(name, categoryId, detail) {
+async function addNodeAPI(name, categoryId, detail, extra) {
     if (!authToken) throw new Error('请先登录');
-    return (await api('POST', '/nodes', { name, category_id: categoryId, note: detail || '' })).data;
+    const body = { name, category_id: categoryId, note: detail || '' };
+    if (extra) Object.assign(body, extra);
+    return (await api('POST', '/nodes', body)).data;
 }
 async function updateNodeAPI(id, data) {
     if (!authToken) throw new Error('请先登录');
     const body = {};
-    if (data.name !== undefined) body.name = data.name;
-    if (data.category_id !== undefined) body.category_id = data.category_id;
-    if (data.note !== undefined) body.note = data.note;
+    // 映射前端字段到API字段
+    const fieldMap = { name:'name', category_id:'category_id', note:'note', detail:'note', title:'title', company:'company', phone:'phone', email:'email', wechat:'wechat', tags:'tags', importance:'importance', avatar:'avatar', x_pos:'x_pos', y_pos:'y_pos' };
+    for (const [k,v] of Object.entries(data)) {
+        const apiKey = fieldMap[k] || k;
+        if (v !== undefined) body[apiKey] = v;
+    }
     return await api('PUT', '/nodes/' + id, body);
 }
 async function deleteNodeAPI(id) { if (!authToken) throw new Error('请先登录'); return await api('DELETE', '/nodes/' + id); }
 async function restoreNodeAPI(id) { if (!authToken) throw new Error('请先登录'); return await api('POST', '/nodes/' + id + '/restore'); }
 async function forceDeleteNodeAPI(id) { if (!authToken) throw new Error('请先登录'); return await api('DELETE', '/nodes/' + id + '/force'); }
-async function addEdgeAPI(sourceId, targetId, label, type) {
+async function addEdgeAPI(sourceId, targetId, label, type, strength, note) {
     if (!authToken) throw new Error('请先登录');
     return (await api('POST', '/edges', {
         source_id: Number(sourceId), target_id: Number(targetId),
-        label: label || '关联', relation_type: type || 'friend'
+        label: label || '关联', relation_type: type || 'default',
+        strength: strength || 3, note: note || ''
     })).data;
 }
 async function updateEdgeAPI(id, data) { if (!authToken) throw new Error('请先登录'); return await api('PUT', '/edges/' + id, data); }
@@ -500,15 +513,19 @@ function renderGraphWithHighlight(highlightNodeId, filterPrimary = null) {
         relatedSet = getRelatedSet(highlightNodeId, adj);
     } else { activeNodes.forEach(n => relatedSet.add(n.id)); }
     const styledNodes = activeNodes.map(node => ({
-        id: String(node.id), name: node.name, category: 0, symbolSize: 32,
+        id: String(node.id), name: node.name, category: 0,
+        symbolSize: 16 + (node.importance || 3) * 8,  // importance 1-5 → 24-56px
         itemStyle: { color: relatedSet.has(node.id) ? getNodeColor(node) : '#d1d9e6', opacity: relatedSet.has(node.id) ? 1 : 0.4 },
-        label: { show: true, fontSize: 10 }
+        label: { show: true, fontSize: 10 + (node.importance || 3) * 0.5 }
     }));
-    const styledLinks = activeEdges.map(edge => ({
+    const styledLinks = activeEdges.map(edge => {
+        const baseW = 0.5 + (edge.strength || 3) * 0.5; // strength 1-5 → 1-3px
+        const lit = relatedSet.has(edge.source) && relatedSet.has(edge.target);
+        return {
         source: String(edge.source), target: String(edge.target),
-        label: { show: true, formatter: edge.label, fontSize: 8, color: relatedSet.has(edge.source) && relatedSet.has(edge.target) ? '#2c5368' : '#cbd5e1' },
-        lineStyle: { color: relatedSet.has(edge.source) && relatedSet.has(edge.target) ? '#6f8faa' : '#d4dfe9', width: relatedSet.has(edge.source) && relatedSet.has(edge.target) ? 2 : 0.8 }
-    }));
+        label: { show: true, formatter: edge.label, fontSize: 8, color: lit ? '#2c5368' : '#cbd5e1' },
+        lineStyle: { color: lit ? '#6f8faa' : '#d4dfe9', width: lit ? baseW : 0.8 }
+    }});
     currentChart.setOption({
         series: [{
             type: 'graph', layout: 'force', force: { repulsion: 500, edgeLength: 130 },
@@ -519,6 +536,7 @@ function renderGraphWithHighlight(highlightNodeId, filterPrimary = null) {
 }
 
 function renderDetailPanel(nodeId, nodeName, nodeDetail, nodeCategoryId) {
+    const node = getNodeById(nodeId);
     const adj = buildAdj();
     const neighbors = adj.get(nodeId) || [];
     const family = [], friendClassmate = [], company = [], platform = [];
@@ -533,13 +551,42 @@ function renderDetailPanel(nodeId, nodeName, nodeDetail, nodeCategoryId) {
     });
     const cat = getCategoryById(nodeCategoryId);
     const hierarchy = cat ? cat.primaryName + ' → ' + cat.secondaryName : '未分类';
-    const detailHtml = nodeDetail ? '<div class="category-card"><div class="category-header">📝 节点详情</div><div>' + escapeHtml(nodeDetail) + '</div></div>' : '';
+
+    // 构建人物卡片
+    const fields = [];
+    if (node && node.title) fields.push({ icon: '💼', label: '职位', val: node.title });
+    if (node && node.company) fields.push({ icon: '🏢', label: '公司', val: node.company });
+    if (node && node.phone) fields.push({ icon: '📞', label: '电话', val: node.phone });
+    if (node && node.email) fields.push({ icon: '📧', label: '邮箱', val: node.email });
+    if (node && node.wechat) fields.push({ icon: '💬', label: '微信', val: node.wechat });
+    if (node && node.tags) fields.push({ icon: '🏷️', label: '标签', val: node.tags });
+    if (node && node.importance) {
+        const stars = '⭐'.repeat(node.importance) + '☆'.repeat(5 - node.importance);
+        fields.push({ icon: '📊', label: '重要度', val: stars + ' (' + node.importance + '/5)' });
+    }
+
+    const infoCardHTML = fields.length ? `
+        <div class="category-card">
+            <div class="category-header">📋 人物信息卡</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:4px 0;">
+                ${fields.map(f => `
+                    <div style="display:flex;align-items:center;gap:6px;font-size:0.82rem;padding:4px 8px;background:#f8fafc;border-radius:8px;">
+                        <span>${f.icon}</span>
+                        <span style="color:#475569;font-size:0.7rem;">${f.label}:</span>
+                        <span style="font-weight:500;">${escapeHtml(f.val)}</span>
+                    </div>`).join('')}
+            </div>
+        </div>` : '';
+
+    const detailHtml = nodeDetail ? '<div class="category-card"><div class="category-header">📝 备注</div><div style="font-size:0.82rem;color:#475569;">' + escapeHtml(nodeDetail) + '</div></div>' : '';
+
     document.getElementById('detailContent').innerHTML =
-        '<div class="category-card"><div class="category-header">📌 层级归属</div><div>' + hierarchy + '</div></div>' + detailHtml +
-        '<div class="category-card"><div class="category-header">👥 同事·朋友·同学</div><div class="relation-items">' + (friendClassmate.map(f => '<span class="relation-bubble">' + f.name + ' · ' + f.relation + '</span>').join('') || '<div class="empty-placeholder">暂无</div>') + '</div></div>' +
-        '<div class="category-card"><div class="category-header">🏠 家庭关系</div><div class="relation-items">' + (family.map(f => '<span class="relation-bubble">' + f.name + ' · ' + f.relation + '</span>').join('') || '<div class="empty-placeholder">暂无</div>') + '</div></div>' +
-        '<div class="category-card"><div class="category-header">🏢 公司关系</div><div class="company-list">' + (company.map(c => '<div class="company-item"><span>' + c.name + '</span><span class="relation-badge">' + c.relation + '</span></div>').join('') || '<div class="empty-placeholder">暂无</div>') + '</div></div>' +
-        '<div class="category-card"><div class="category-header">📱 平台账号</div><div class="relation-items">' + (platform.map(p => '<span class="relation-bubble">' + p.name + ' · ' + p.relation + '</span>').join('') || '<div class="empty-placeholder">暂无</div>') + '</div></div>';
+        '<div class="category-card"><div class="category-header">📌 层级归属</div><div>' + hierarchy + '</div></div>' +
+        infoCardHTML + detailHtml +
+        '<div class="category-card"><div class="category-header">👥 同事·朋友·同学 (' + friendClassmate.length + ')</div><div class="relation-items">' + (friendClassmate.map(f => '<span class="relation-bubble">' + f.name + ' · ' + f.relation + '</span>').join('') || '<div class="empty-placeholder">暂无</div>') + '</div></div>' +
+        '<div class="category-card"><div class="category-header">🏠 家庭关系 (' + family.length + ')</div><div class="relation-items">' + (family.map(f => '<span class="relation-bubble">' + f.name + ' · ' + f.relation + '</span>').join('') || '<div class="empty-placeholder">暂无</div>') + '</div></div>' +
+        '<div class="category-card"><div class="category-header">🏢 公司关系 (' + company.length + ')</div><div class="company-list">' + (company.map(c => '<div class="company-item"><span>' + c.name + '</span><span class="relation-badge">' + c.relation + '</span></div>').join('') || '<div class="empty-placeholder">暂无</div>') + '</div></div>' +
+        '<div class="category-card"><div class="category-header">📱 平台账号 (' + platform.length + ')</div><div class="relation-items">' + (platform.map(p => '<span class="relation-bubble">' + p.name + ' · ' + p.relation + '</span>').join('') || '<div class="empty-placeholder">暂无</div>') + '</div></div>';
     document.getElementById('detailName').innerHTML = nodeName;
     document.getElementById('detailType').innerText = cat ? cat.secondaryName : '节点';
 }
@@ -611,17 +658,20 @@ function renderDashboard() {
         </div>
         <h3 style="margin-bottom:12px;color:#1e293b;">🕐 最近添加的节点</h3>
         <table class="data-table">
-            <thead><tr><th>名称</th><th>分类</th><th>关联数</th><th>详情</th></tr></thead>
+            <thead><tr><th>名称</th><th>分类</th><th>重要度</th><th>关联</th><th>职位/公司</th></tr></thead>
             <tbody>
                 ${activeNodes.slice(-8).reverse().map(n => {
                     const cat = getCategoryById(n.categoryId);
+                    const stars = '⭐'.repeat(n.importance||3);
+                    const info = [n.title, n.company].filter(Boolean).join(' / ') || '-';
                     return `<tr>
                         <td><span class="clickable" onclick="focusOnNode(${n.id});document.getElementById('dataModal').style.display='none';">${escapeHtml(n.name)}</span></td>
                         <td>${cat ? cat.primaryName+' → '+cat.secondaryName : '-'}</td>
+                        <td>${stars}</td>
                         <td>${getNodeEdgeCount(n.id)}</td>
-                        <td>${escapeHtml((n.detail||'').substring(0,40))}</td>
+                        <td style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.75rem;">${escapeHtml(info)}</td>
                     </tr>`;
-                }).join('') || '<tr><td colspan="4" class="empty-placeholder">暂无节点</td></tr>'}
+                }).join('') || '<tr><td colspan="5" class="empty-placeholder">暂无节点</td></tr>'}
             </tbody>
         </table>
         <div class="panel-toolbar" style="margin-top:16px;">
@@ -640,23 +690,41 @@ function renderNodesPanel() {
     if (nodeSearch) filtered = filtered.filter(n => n.name.includes(nodeSearch));
     if (nodeCatFilter) filtered = filtered.filter(n => n.categoryId === nodeCatFilter);
     const catOpts = '<option value="0">全部分类</option>' + categories.map(c => '<option value="'+c.id+'">'+c.primaryName+' → '+c.secondaryName+'</option>').join('');
+    const catSelOpts = categories.map(c => '<option value="'+c.id+'">'+c.primaryName+' → '+c.secondaryName+'</option>').join('');
     document.getElementById('panelNodes').innerHTML = `
         <div class="edit-panel" id="nodeEditPanel">
-            <h4 style="margin-bottom:12px;">✏️ <span id="nodeEditTitle">编辑节点</span></h4>
+            <h4 style="margin-bottom:16px;">✏️ <span id="nodeEditTitle">编辑节点</span></h4>
             <div class="form-row">
-                <div class="form-group"><label>节点名称 *</label><input type="text" id="editNodeName" /></div>
-                <div class="form-group"><label>所属分类</label><select id="editNodeCat">${categories.map(c => '<option value="'+c.id+'">'+c.primaryName+' → '+c.secondaryName+'</option>').join('')}</select></div>
+                <div class="form-group"><label>名称 *</label><input type="text" id="editNodeName" /></div>
+                <div class="form-group"><label>分类</label><select id="editNodeCat">${catSelOpts}</select></div>
             </div>
-            <div class="form-group"><label>节点详情</label><textarea id="editNodeDetail" rows="2"></textarea></div>
-            <div id="editNodeRelations"></div>
+            <div class="form-row">
+                <div class="form-group"><label>职位/头衔</label><input type="text" id="editNodeTitle" placeholder="如：CTO、设计师" /></div>
+                <div class="form-group"><label>公司/组织</label><input type="text" id="editNodeCompany" placeholder="如：云创科技" /></div>
+            </div>
+            <div class="form-row">
+                <div class="form-group"><label>电话</label><input type="text" id="editNodePhone" placeholder="手机号" /></div>
+                <div class="form-group"><label>邮箱</label><input type="text" id="editNodeEmail" placeholder="email" /></div>
+                <div class="form-group"><label>微信</label><input type="text" id="editNodeWechat" placeholder="微信号" /></div>
+            </div>
+            <div class="form-row">
+                <div class="form-group"><label>标签（逗号分隔）</label><input type="text" id="editNodeTags" placeholder="如：重要,合伙人,Mentor" /></div>
+                <div class="form-group"><label>重要度 (1-5)</label>
+                    <select id="editNodeImportance">
+                        <option value="1">⭐ 很低</option><option value="2">⭐⭐ 较低</option>
+                        <option value="3" selected>⭐⭐⭐ 普通</option><option value="4">⭐⭐⭐⭐ 重要</option>
+                        <option value="5">⭐⭐⭐⭐⭐ 极重要</option>
+                    </select>
+                </div>
+            </div>
+            <div class="form-group"><label>备注</label><textarea id="editNodeDetail" rows="2"></textarea></div>
             <div class="panel-toolbar">
                 <button class="btn btn-primary btn-sm" id="saveNodeEditBtn">💾 保存</button>
                 <button class="btn btn-sm" id="cancelNodeEditBtn">取消</button>
-                <button class="btn btn-sm" id="addRelInEditBtn">+ 添加关系</button>
             </div>
         </div>
         <div class="panel-toolbar">
-            <input type="text" class="search-input" id="nodeTableSearch" value="${escapeHtml(nodeSearch)}" placeholder="搜索节点名称..." />
+            <input type="text" class="search-input" id="nodeTableSearch" value="${escapeHtml(nodeSearch)}" placeholder="搜索节点..." />
             <select id="nodeTableCatFilter">${catOpts}</select>
             <button class="btn btn-primary btn-sm" id="addNodeFormBtn">+ 添加节点</button>
             <button class="btn btn-danger btn-sm" id="batchDelNodesBtn">🗑 批量删除</button>
@@ -665,27 +733,31 @@ function renderNodesPanel() {
         <table class="data-table" id="nodesDataTable">
             <thead><tr>
                 <th style="width:32px;"><input type="checkbox" class="chk-all" id="nodeChkAll" /></th>
-                <th>名称</th><th>分类</th><th>详情</th><th>关联</th><th style="width:120px;">操作</th>
+                <th>名称</th><th>分类</th><th>职位/公司</th><th>标签</th><th>重要度</th><th>关联</th><th style="width:120px;">操作</th>
             </tr></thead>
             <tbody>
                 ${filtered.map(n => {
                     const cat = getCategoryById(n.categoryId);
                     const edgeCnt = getNodeEdgeCount(n.id);
+                    const stars = '⭐'.repeat(n.importance||3);
+                    const info = [n.title, n.company].filter(Boolean).join('/') || '-';
                     return `<tr>
                         <td><input type="checkbox" class="node-chk" data-id="${n.id}" /></td>
                         <td><span class="clickable" onclick="openNodeEditor(${n.id})">${escapeHtml(n.name)}</span></td>
                         <td>${cat ? cat.primaryName+' → '+cat.secondaryName : '-'}</td>
-                        <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml((n.detail||'').substring(0,40))}</td>
+                        <td style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.75rem;">${escapeHtml(info)}</td>
+                        <td style="font-size:0.7rem;">${escapeHtml((n.tags||'').substring(0,30)) || '-'}</td>
+                        <td>${stars}</td>
                         <td>${edgeCnt}</td>
                         <td><div class="actions">
                             <button class="btn btn-xs" onclick="openNodeEditor(${n.id})">✏️</button>
                             <button class="btn btn-xs btn-danger" onclick="quickDeleteNode(${n.id})">🗑</button>
                         </div></td>
                     </tr>`;
-                }).join('') || '<tr><td colspan="6" class="empty-placeholder">暂无节点数据</td></tr>'}
+                }).join('') || '<tr><td colspan="8" class="empty-placeholder">暂无节点数据</td></tr>'}
             </tbody>
         </table>
-        <div class="tip-small">点击节点名称可编辑，修改分类、详情后点击💾保存</div>`;
+        <div class="tip-small">💡 职位/公司/电话/邮箱/微信/标签/重要度 均为后端已支持的字段，编辑后刷新图谱可见效果</div>`;
     // 事件绑定
     document.getElementById('nodeTableSearch').addEventListener('input', debounce(e => { nodeSearch = e.target.value; renderNodesPanel(); }, 300));
     document.getElementById('nodeTableCatFilter').addEventListener('change', e => { nodeCatFilter = Number(e.target.value); renderNodesPanel(); });
@@ -697,7 +769,6 @@ function renderNodesPanel() {
     };
     document.getElementById('saveNodeEditBtn').onclick = saveNodeEdit;
     document.getElementById('cancelNodeEditBtn').onclick = closeNodeEditor;
-    document.getElementById('addRelInEditBtn').onclick = () => { if (currentEditNodeId) addRelationRow(currentEditNodeId); };
     if (nodeCatFilter) document.getElementById('nodeTableCatFilter').value = nodeCatFilter;
 }
 
@@ -710,8 +781,14 @@ function openNodeEditor(nodeId) {
     document.getElementById('nodeEditTitle').textContent = '编辑: ' + node.name;
     document.getElementById('editNodeName').value = node.name;
     document.getElementById('editNodeCat').value = node.categoryId;
+    document.getElementById('editNodeTitle').value = node.title || '';
+    document.getElementById('editNodeCompany').value = node.company || '';
+    document.getElementById('editNodePhone').value = node.phone || '';
+    document.getElementById('editNodeEmail').value = node.email || '';
+    document.getElementById('editNodeWechat').value = node.wechat || '';
+    document.getElementById('editNodeTags').value = node.tags || '';
+    document.getElementById('editNodeImportance').value = node.importance || 3;
     document.getElementById('editNodeDetail').value = node.detail || '';
-    renderNodeRelationsInEditor(nodeId);
     document.getElementById('nodeEditPanel').classList.add('active');
     document.getElementById('nodeEditPanel').scrollIntoView({ behavior: 'smooth' });
 }
@@ -721,80 +798,43 @@ function openAddNodeForm() {
     document.getElementById('nodeEditTitle').textContent = '添加新节点';
     document.getElementById('editNodeName').value = '';
     document.getElementById('editNodeCat').value = categories[0]?.id || '';
+    document.getElementById('editNodeTitle').value = '';
+    document.getElementById('editNodeCompany').value = '';
+    document.getElementById('editNodePhone').value = '';
+    document.getElementById('editNodeEmail').value = '';
+    document.getElementById('editNodeWechat').value = '';
+    document.getElementById('editNodeTags').value = '';
+    document.getElementById('editNodeImportance').value = 3;
     document.getElementById('editNodeDetail').value = '';
-    document.getElementById('editNodeRelations').innerHTML = '';
     document.getElementById('nodeEditPanel').classList.add('active');
     document.getElementById('nodeEditPanel').scrollIntoView({ behavior: 'smooth' });
 }
 
 function closeNodeEditor() { document.getElementById('nodeEditPanel').classList.remove('active'); currentEditNodeId = null; }
 
-function renderNodeRelationsInEditor(nodeId) {
-    const nodeEdges = getActiveEdges().filter(e => e.source === nodeId || e.target === nodeId);
-    let html = '<div class="rel-mini-list">';
-    nodeEdges.forEach(e => {
-        const otherId = e.source === nodeId ? e.target : e.source;
-        const otherNode = getNodeById(otherId);
-        const dir = e.source === nodeId ? '→' : '←';
-        html += `<div class="rel-mini-item">
-            <span>${dir}</span>
-            <span>${otherNode ? escapeHtml(otherNode.name) : otherId}</span>
-            <span class="rel-label">${escapeHtml(e.label)}</span>
-            <span class="rel-type">[${e.type}]</span>
-            <button class="btn btn-xs btn-danger" onclick="deleteEdgeFromEditor(${e.id})" style="margin-left:auto;">✕</button>
-        </div>`;
-    });
-    html += '</div>';
-    document.getElementById('editNodeRelations').innerHTML = html || '<div class="tip-small">暂无关联关系</div>';
-}
-
-async function deleteEdgeFromEditor(edgeId) {
-    if (!confirm('删除此关系？')) return;
-    try { await withAuth(() => deleteEdgeAPI(edgeId)); await refreshDataPanel('nodes'); } catch(e) { alert('失败: '+e.message); }
-}
-
-function addRelationRow(nodeId) {
-    const relsDiv = document.getElementById('editNodeRelations');
-    const otherNodes = getActiveNodes().filter(n => n.id !== nodeId);
-    const row = document.createElement('div');
-    row.className = 'rel-mini-item';
-    row.style.cssText = 'gap:6px;';
-    row.innerHTML = `
-        <select class="rel-target-sel" style="flex:1;padding:4px;border-radius:6px;border:1px solid #cbd5e1;font-size:0.78rem;">
-            <option value="">选择目标节点</option>
-            ${otherNodes.map(n => `<option value="${n.id}">${escapeHtml(n.name)}</option>`).join('')}
-        </select>
-        <input class="rel-label-inp" placeholder="标签" style="width:70px;padding:4px;border-radius:6px;border:1px solid #cbd5e1;font-size:0.78rem;" value="关联" />
-        <select class="rel-type-sel" style="padding:4px;border-radius:6px;border:1px solid #cbd5e1;font-size:0.75rem;">
-            <option value="friend">friend</option><option value="family">family</option>
-            <option value="colleague">colleague</option><option value="company_relation">company</option>
-            <option value="social_platform">social</option>
-        </select>
-        <button class="btn btn-xs btn-primary" id="saveRelRowBtn">✓</button>
-    `;
-    relsDiv.appendChild(row);
-    row.querySelector('#saveRelRowBtn').onclick = async () => {
-        const targetId = Number(row.querySelector('.rel-target-sel').value);
-        const label = row.querySelector('.rel-label-inp').value || '关联';
-        const type = row.querySelector('.rel-type-sel').value;
-        if (!targetId) { alert('请选择目标节点'); return; }
-        try {
-            await withAuth(() => addEdgeAPI(nodeId, targetId, label, type));
-            await refreshDataPanel('nodes');
-        } catch(e) { alert('失败: '+e.message); }
-    };
-}
-
 async function saveNodeEdit() {
     const name = document.getElementById('editNodeName').value.trim();
     if (!name) { alert('名称不能为空'); return; }
-    const catId = Number(document.getElementById('editNodeCat').value);
-    const detail = document.getElementById('editNodeDetail').value;
+    const data = {
+        name,
+        category_id: Number(document.getElementById('editNodeCat').value),
+        title: document.getElementById('editNodeTitle').value.trim(),
+        company: document.getElementById('editNodeCompany').value.trim(),
+        phone: document.getElementById('editNodePhone').value.trim(),
+        email: document.getElementById('editNodeEmail').value.trim(),
+        wechat: document.getElementById('editNodeWechat').value.trim(),
+        tags: document.getElementById('editNodeTags').value.trim(),
+        importance: Number(document.getElementById('editNodeImportance').value),
+        note: document.getElementById('editNodeDetail').value
+    };
     try {
         if (currentEditNodeId) {
-            await withAuth(() => updateNodeAPI(currentEditNodeId, { name, category_id: catId, note: detail }));
+            await withAuth(() => updateNodeAPI(currentEditNodeId, data));
         } else {
-            await withAuth(() => addNodeAPI(name, catId, detail));
+            await withAuth(() => addNodeAPI(data.name, data.category_id, data.note, {
+                title: data.title, company: data.company, phone: data.phone,
+                email: data.email, wechat: data.wechat, tags: data.tags, importance: data.importance
+            }));
         }
         closeNodeEditor();
         await refreshDataPanel('nodes');
@@ -814,8 +854,21 @@ async function batchDeleteNodes() {
 }
 
 // ===== 关系管理 =====
+function getTreeRoot() {
+    if (edgesRootId) {
+        const n = getNodeById(edgesRootId);
+        if (n && !n.deleted) return n;
+    }
+    const me = getActiveNodes().find(n => n.name === '我');
+    if (me) { edgesRootId = me.id; return me; }
+    const first = getActiveNodes()[0];
+    if (first) { edgesRootId = first.id; return first; }
+    return null;
+}
+
 function renderEdgesPanel() {
-    const { tree: treeRows } = buildTreeFromMe();
+    const root = getTreeRoot();
+    const { tree: treeRows } = root ? buildTreeFromRoot(root.id) : { tree: [] };
     const activeEdges = getActiveEdges();
     const flatTotal = activeEdges.length;
     const flatPages = Math.ceil(flatTotal / EDGES_PAGE_SIZE);
@@ -826,7 +879,6 @@ function renderEdgesPanel() {
 
     function edgeRowHTML(e, idx) {
         const src = getNodeById(e.source), tgt = getNodeById(e.target);
-        const selType = tgt ? suggestTypeByCategory((tgt).categoryId) : e.type;
         const typeOpts = TYPE_OPTS_HTML.replace(`value="${e.type}"`,`value="${e.type}" selected`);
         return `<tr>
             <td style="color:#94a3b8;">${flatStart+idx+1}</td>
@@ -834,7 +886,9 @@ function renderEdgesPanel() {
             <td><input class="inline-edit" value="${escapeHtml(e.label)}" data-id="${e.id}" data-field="label" /></td>
             <td><span class="clickable" onclick="focusOnNode(${e.target});document.getElementById('dataModal').style.display='none';">${tgt?escapeHtml(tgt.name):e.target}</span></td>
             <td><select class="inline-select" data-id="${e.id}" data-field="type">${typeOpts}</select></td>
-            <td><div class="actions"><button class="btn btn-xs" onclick="editEdgeInlineForm(${e.id})">✏️</button><button class="btn btn-xs btn-danger" onclick="quickDeleteEdge(${e.id})">🗑</button></div></td>
+            <td style="font-size:0.7rem;">${'⭐'.repeat(e.strength||3)}</td>
+            <td style="max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.7rem;color:#94a3b8;">${escapeHtml((e.note||'').substring(0,20))}</td>
+            <td><div class="actions"><button class="btn btn-xs" onclick="editEdgeForm(${e.id})">✏️</button><button class="btn btn-xs btn-danger" onclick="quickDeleteEdge(${e.id})">🗑</button></div></td>
         </tr>`;
     }
 
@@ -850,7 +904,9 @@ function renderEdgesPanel() {
             <td style="color:#3b82f6;font-weight:500;">${escapeHtml(row.label)}</td>
             <td>${hasTgt?`<span class="clickable" onclick="focusOnNode(${row.targetId});document.getElementById('dataModal').style.display='none';">${escapeHtml(row.targetName)}</span>`:'-'}</td>
             <td>${hasTgt?typeLabel(row.type):'-'}</td>
-            <td><div class="actions">${hasTgt?`<button class="btn btn-xs" onclick="editEdgeInlineForm(${row.edgeId})">✏️</button><button class="btn btn-xs btn-danger" onclick="quickDeleteEdge(${row.edgeId})">🗑</button>`:''}</div></td>
+            <td>-</td>
+            <td>-</td>
+            <td><div class="actions">${hasTgt?`<button class="btn btn-xs" onclick="editEdgeForm(${row.edgeId})">✏️</button><button class="btn btn-xs btn-danger" onclick="quickDeleteEdge(${row.edgeId})">🗑</button>`:''}</div></td>
         </tr>`;
     }
 
@@ -877,7 +933,10 @@ function renderEdgesPanel() {
         <div class="panel-toolbar">
             <button class="btn btn-sm ${edgesViewMode==='tree'?'btn-primary':''}" onclick="edgesViewMode='tree';renderEdgesPanel();">🌲 树形视图</button>
             <button class="btn btn-sm ${edgesViewMode==='flat'?'btn-primary':''}" onclick="edgesFlatPage=1;edgesViewMode='flat';renderEdgesPanel();">📋 平铺视图</button>
-            <input type="text" class="search-input" id="edgeTableSearch" placeholder="搜索节点名称..." style="width:140px;" />
+            <select id="edgeTreeRoot" style="padding:4px 10px;border-radius:20px;border:1px solid #cbd5e1;font-size:0.75rem;${edgesViewMode!=='tree'?'display:none;':''}">
+                ${activeNodes.map(n => `<option value="${n.id}" ${n.id===root?.id?'selected':''}>根: ${escapeHtml(n.name)}</option>`).join('')}
+            </select>
+            <input type="text" class="search-input" id="edgeTableSearch" placeholder="搜索..." style="width:120px;" />
             <button class="btn btn-primary btn-sm" id="addEdgeQuickBtn">+ 快速添加</button>
             <button class="btn btn-sm" id="refreshEdgesPanelBtn">⟳ 刷新</button>
             <span style="font-size:0.75rem;color:#64748b;">${edgesViewMode==='tree'?treeRows.length+' 行（'+flatTotal+' 条关系）':'共 '+flatTotal+' 条'}</span>
@@ -888,28 +947,40 @@ function renderEdgesPanel() {
                 <div style="font-size:1.2rem;padding-top:12px;">→</div>
                 <div><label style="font-size:0.7rem;display:block;">关系标签</label><input id="eqLabel" value="关联" style="padding:6px;border-radius:8px;border:1px solid #cbd5e1;width:80px;" /></div>
                 <div><label style="font-size:0.7rem;display:block;">目标节点</label><select id="eqTgt" style="padding:6px;border-radius:8px;border:1px solid #cbd5e1;">${nodeOpts}</select></div>
-                <div><label style="font-size:0.7rem;display:block;">关系类型</label><select id="eqType" style="padding:6px;border-radius:8px;border:1px solid #cbd5e1;">${TYPE_OPTS_HTML}</select></div>
+                <div><label style="font-size:0.7rem;display:block;">类型</label><select id="eqType" style="padding:6px;border-radius:8px;border:1px solid #cbd5e1;">${TYPE_OPTS_HTML}</select></div>
+                <div><label style="font-size:0.7rem;display:block;">强度(1-5)</label><select id="eqStrength" style="padding:6px;border-radius:8px;border:1px solid #cbd5e1;"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option></select></div>
                 <button class="btn btn-primary btn-sm" id="eqSaveBtn">✓ 添加</button>
                 <button class="btn btn-sm" id="eqCancelBtn">✕ 取消</button>
             </div>
-            <div class="tip-small">选择目标节点后，类型会根据目标分类自动推荐</div>
+            <div class="tip-small">选择目标后类型自动推荐，强度影响图谱线条粗细</div>
         </div>
         <table class="data-table" id="edgesDataTable">
             <thead><tr>
                 <th style="width:40px;">序号</th>
                 <th style="width:50px;">层级</th>
                 <th>来源</th><th>关系</th><th>目标</th>
-                <th style="width:70px;">类型</th><th style="width:80px;">操作</th>
+                <th style="width:60px;">类型</th>
+                <th style="width:45px;">强度</th>
+                <th style="width:70px;">备注</th>
+                <th style="width:80px;">操作</th>
             </tr></thead>
             <tbody>
                 ${edgesViewMode==='tree'
                     ? treeRows.map((r,i) => treeRowHTML(r,i+1)).join('')
-                    : (flatRows.map((e,i) => edgeRowHTML(e,i)).join('') || '<tr><td colspan="7" class="empty-placeholder">暂无关系</td></tr>')}
+                    : (flatRows.map((e,i) => edgeRowHTML(e,i)).join('') || '<tr><td colspan="9" class="empty-placeholder">暂无关系</td></tr>')}
             </tbody>
         </table>
         ${pagHTML}`;
 
-    // === 事件绑定 ===
+    // 树根选择
+    const rootSel = document.getElementById('edgeTreeRoot');
+    if (rootSel) {
+        rootSel.addEventListener('change', function() {
+            edgesRootId = Number(this.value);
+            renderEdgesPanel();
+        });
+    }
+
     // 搜索
     document.getElementById('edgeTableSearch').addEventListener('input', debounce(e => {
         const kw = e.target.value.toLowerCase();
@@ -928,13 +999,12 @@ function renderEdgesPanel() {
         if (tgtNode) {
             const sugType = suggestTypeByCategory(tgtNode.categoryId);
             document.getElementById('eqType').value = sugType;
-            // 同时建议标签
             const tgtCat = allApiCategories.find(c => Number(c.id)===Number(tgtNode.categoryId));
             const labels = { '家人':'亲属', '朋友':'朋友', '同学':'同学', '同事':'同事', '科技公司':'任职', '投资机构':'投资', '社交媒体':'账号', '榜样偶像':'榜样' };
             if (tgtCat && labels[tgtCat.name]) document.getElementById('eqLabel').value = labels[tgtCat.name];
         }
     });
-    // 初始化目标节点类型建议
+    // 初始化
     let initTgt = activeNodes.find(n => n.id !== (me?me.id:0));
     if (initTgt) {
         document.getElementById('eqTgt').value = initTgt.id;
@@ -945,14 +1015,18 @@ function renderEdgesPanel() {
         const tgt = Number(document.getElementById('eqTgt').value);
         if (src === tgt) { alert('不能与自己建立关系'); return; }
         try {
-            await withAuth(() => addEdgeAPI(src, tgt, document.getElementById('eqLabel').value, document.getElementById('eqType').value));
+            await withAuth(() => addEdgeAPI(src, tgt,
+                document.getElementById('eqLabel').value,
+                document.getElementById('eqType').value,
+                Number(document.getElementById('eqStrength').value),
+                ''));
             document.getElementById('edgeQuickAddBar').style.display = 'none';
             await refreshDataPanel('edges');
         } catch(e) { alert('失败: '+e.message); }
     };
     document.getElementById('refreshEdgesPanelBtn').onclick = () => refreshDataPanel('edges');
 
-    // inline edit (平铺视图)
+    // inline edit
     document.querySelectorAll('#panelEdges .inline-edit').forEach(inp => {
         inp.addEventListener('change', async () => {
             try { await withAuth(() => updateEdgeAPI(Number(inp.dataset.id), { [inp.dataset.field]: inp.value })); await refreshDataPanel('edges'); } catch(e) { alert('失败: '+e.message); }
@@ -965,14 +1039,20 @@ function renderEdgesPanel() {
     });
 }
 
-function editEdgeInlineForm(edgeId) {
+function editEdgeForm(edgeId) {
     const e = getEdgeById(edgeId);
     if (!e) return;
-    const srcName = (getNodeById(e.source)||{}).name || e.source;
-    const tgtName = (getNodeById(e.target)||{}).name || e.target;
-    const newLabel = prompt('修改关系标签', e.label);
-    if (newLabel === null || newLabel === e.label) return;
-    withAuth(() => updateEdgeAPI(edgeId, { label: newLabel })).then(() => refreshDataPanel('edges')).catch(err => alert('失败: '+err.message));
+    const src = getNodeById(e.source), tgt = getNodeById(e.target);
+    const info = `编辑关系: ${src?src.name:e.source} → ${tgt?tgt.name:e.target}`;
+    const label = prompt(info + '\n\n关系标签', e.label);
+    if (label === null) return;
+    const strength = prompt('关系强度 (1-5)', e.strength || 3);
+    const note = prompt('关系备注（可选）', e.note || '');
+    withAuth(() => updateEdgeAPI(edgeId, {
+        label: label || e.label,
+        strength: strength ? parseInt(strength) : (e.strength||3),
+        note: note !== null ? note : (e.note||'')
+    })).then(() => refreshDataPanel('edges')).catch(err => alert('失败: '+err.message));
 }
 
 async function quickDeleteEdge(edgeId) {
@@ -987,12 +1067,29 @@ function renderCategoriesPanel() {
         <button class="btn btn-primary btn-sm" id="addPrimaryCatBtn">+ 添加一级分类</button>
         <button class="btn btn-primary btn-sm" id="addSecondaryCatBtn">+ 添加二级分类</button>
         <button class="btn btn-sm" id="refreshCatsPanelBtn">⟳ 刷新</button>
-    </div><div class="tree-list">`;
+    </div>
+    <!-- 分类添加表单 -->
+    <div id="catAddForm" style="display:none;background:#eff6ff;border-radius:14px;padding:16px;margin-bottom:16px;border:1px solid #93c5fd;">
+        <h4 id="catFormTitle" style="margin-bottom:12px;">添加分类</h4>
+        <div class="form-row">
+            <div class="form-group"><label>分类名称 *</label><input type="text" id="catFormName" style="padding:8px;border-radius:8px;border:1px solid #cbd5e1;width:100%;" /></div>
+            <div class="form-group" id="catFormParentGroup">
+                <label>父级分类</label>
+                <select id="catFormParent" style="padding:8px;border-radius:8px;border:1px solid #cbd5e1;width:100%;">
+                    <option value="0">无（一级分类）</option>
+                    ${parents.map(p => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join('')}
+                </select>
+            </div>
+            <div class="form-group"><label>颜色</label><input type="color" id="catFormColor" value="#409EFF" style="width:60px;height:38px;border-radius:8px;border:1px solid #cbd5e1;" /></div>
+        </div>
+        <div class="panel-toolbar">
+            <button class="btn btn-primary btn-sm" id="catFormSaveBtn">💾 保存</button>
+            <button class="btn btn-sm" id="catFormCancelBtn">取消</button>
+        </div>
+    </div>
+    <div class="tree-list">`;
     parents.forEach(p => {
         const children = allApiCategories.filter(c => Number(c.parent_id) === p.id);
-        const nodeCnt = nodes.filter(n => {
-            return categories.some(c => allApiCategories.find(a => a.id === c.id && Number(a.parent_id) === p.id));
-        }).length;
         html += `<div class="tree-parent open">
             <div class="tree-parent-header" onclick="this.parentElement.classList.toggle('open')">
                 <span class="tree-arrow">▶</span>
@@ -1017,33 +1114,55 @@ function renderCategoriesPanel() {
     });
     html += '</div>';
     document.getElementById('panelCategories').innerHTML = html;
-    document.getElementById('addPrimaryCatBtn').onclick = addCategoryForm;
-    document.getElementById('addSecondaryCatBtn').onclick = () => addCategoryForm(true);
+
+    document.getElementById('addPrimaryCatBtn').onclick = () => showCatForm(false);
+    document.getElementById('addSecondaryCatBtn').onclick = () => showCatForm(true);
     document.getElementById('refreshCatsPanelBtn').onclick = () => refreshDataPanel('categories');
+    document.getElementById('catFormSaveBtn').onclick = saveCatForm;
+    document.getElementById('catFormCancelBtn').onclick = hideCatForm;
 }
 
-async function addCategoryForm(isSecondary) {
-    const name = prompt(isSecondary ? '二级分类名称' : '一级分类名称');
-    if (!name) return;
-    let parentId = 0;
-    if (isSecondary) {
-        const parents = allApiCategories.filter(c => Number(c.parent_id) === 0);
-        const priName = prompt('属于哪个一级分类？\n现有: ' + parents.map(p => p.name).join(' / '));
-        if (!priName) return;
-        const found = parents.find(p => p.name === priName);
-        if (found) parentId = found.id;
-        else {
-            const c = await withAuth(() => addCategoryAPI(priName, 0, randomColor()));
-            parentId = c.id;
+let catFormMode = { editing: false, id: 0, isSecondary: false };
+
+function showCatForm(isSecondary) {
+    catFormMode = { editing: false, id: 0, isSecondary };
+    document.getElementById('catFormTitle').textContent = isSecondary ? '添加二级分类' : '添加一级分类';
+    document.getElementById('catFormName').value = '';
+    document.getElementById('catFormParent').value = '0';
+    document.getElementById('catFormColor').value = randomColor();
+    document.getElementById('catFormParentGroup').style.display = isSecondary ? '' : 'none';
+    document.getElementById('catAddForm').style.display = 'block';
+    document.getElementById('catAddForm').scrollIntoView({ behavior: 'smooth' });
+}
+
+function hideCatForm() { document.getElementById('catAddForm').style.display = 'none'; }
+
+async function saveCatForm() {
+    const name = document.getElementById('catFormName').value.trim();
+    if (!name) { alert('分类名称不能为空'); return; }
+    const parentId = catFormMode.isSecondary ? Number(document.getElementById('catFormParent').value) : 0;
+    const color = document.getElementById('catFormColor').value;
+    try {
+        if (catFormMode.editing) {
+            await withAuth(() => updateCategoryAPI(catFormMode.id, { name, color }));
+        } else {
+            await withAuth(() => addCategoryAPI(name, parentId, color));
         }
-    }
-    try { await withAuth(() => addCategoryAPI(name, parentId, randomColor())); await refreshDataPanel('categories'); } catch(e) { alert('失败: '+e.message); }
+        hideCatForm();
+        await refreshDataPanel('categories');
+    } catch(e) { alert('失败: '+e.message); }
 }
 
-async function editCategoryForm(id, name, color, parentId) {
-    const newName = prompt('修改分类名称', name);
-    if (!newName || newName === name) return;
-    try { await withAuth(() => updateCategoryAPI(id, { name: newName })); await refreshDataPanel('categories'); } catch(e) { alert('失败: '+e.message); }
+function editCategoryForm(id, name, color, parentId) {
+    catFormMode = { editing: true, id, isSecondary: parentId > 0 };
+    const parents = allApiCategories.filter(c => Number(c.parent_id) === 0);
+    document.getElementById('catFormTitle').textContent = '编辑分类: ' + name;
+    document.getElementById('catFormName').value = name;
+    document.getElementById('catFormParent').value = parentId || '0';
+    document.getElementById('catFormParentGroup').style.display = parentId > 0 ? '' : 'none';
+    document.getElementById('catFormColor').value = color;
+    document.getElementById('catAddForm').style.display = 'block';
+    document.getElementById('catAddForm').scrollIntoView({ behavior: 'smooth' });
 }
 
 async function deleteCategoryConfirm(id) {
@@ -1077,6 +1196,10 @@ function renderQuickAddPanel() {
                 <h4 style="margin-bottom:12px;">📝 新节点信息</h4>
                 <div class="form-group"><label>节点名称 *</label><input type="text" id="qaNodeName" style="width:100%;padding:10px;border-radius:10px;border:1px solid #cbd5e1;font-size:0.9rem;" placeholder="输入姓名或名称" /></div>
                 <div class="form-group"><label>所属分类</label><select id="qaNodeCat" style="width:100%;padding:10px;border-radius:10px;border:1px solid #cbd5e1;font-size:0.9rem;">${catOpts}</select></div>
+                <div class="form-row">
+                    <div class="form-group"><label>职位</label><input type="text" id="qaNodeTitle" style="width:100%;padding:10px;border-radius:10px;border:1px solid #cbd5e1;font-size:0.85rem;" placeholder="如：CTO" /></div>
+                    <div class="form-group"><label>公司</label><input type="text" id="qaNodeCompany" style="width:100%;padding:10px;border-radius:10px;border:1px solid #cbd5e1;font-size:0.85rem;" placeholder="如：云创科技" /></div>
+                </div>
                 <div class="form-group"><label>节点详情</label><textarea id="qaNodeDetail" rows="2" style="width:100%;padding:10px;border-radius:10px;border:1px solid #cbd5e1;font-size:0.85rem;" placeholder="可选备注信息"></textarea></div>
             </div>
             <div class="quick-add-right">
@@ -1147,7 +1270,7 @@ function renderQuickAddPanel() {
         renderQuickRels();
     };
     document.getElementById('qaSubmitBtn').onclick = quickSubmit;
-    document.getElementById('qaClearBtn').onclick = () => { quickRels = []; document.getElementById('qaNodeName').value = ''; document.getElementById('qaNodeDetail').value = ''; renderQuickRels(); };
+    document.getElementById('qaClearBtn').onclick = () => { quickRels = []; document.getElementById('qaNodeName').value = ''; document.getElementById('qaNodeDetail').value = ''; document.getElementById('qaNodeTitle').value = ''; document.getElementById('qaNodeCompany').value = ''; renderQuickRels(); };
     renderQuickRels();
 }
 
@@ -1160,6 +1283,7 @@ function renderQuickRels() {
             <select class="qr-target" data-i="${i}" style="flex:1;padding:6px;border-radius:8px;border:1px solid #cbd5e1;">${'<option value="0">选择目标节点</option>'+nodeOpts}</select>
             <input class="qr-label" data-i="${i}" value="${escapeHtml(rel.label)}" placeholder="标签" style="width:80px;padding:6px;border-radius:8px;border:1px solid #cbd5e1;" />
             <select class="qr-type" data-i="${i}" style="padding:6px;border-radius:8px;border:1px solid #cbd5e1;">${TYPE_OPTS_HTML}</select>
+            <select class="qr-strength" data-i="${i}" style="width:50px;padding:6px;border-radius:8px;border:1px solid #cbd5e1;"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option></select>
             <button class="btn btn-xs btn-danger" onclick="quickRels.splice(${i},1);renderQuickRels();">✕</button>
         </div>`).join('');
     document.querySelectorAll('.qr-target').forEach(sel => {
@@ -1176,6 +1300,11 @@ function renderQuickRels() {
         sel.value = quickRels[i].type;
         sel.addEventListener('change', () => { quickRels[i].type = sel.value; });
     });
+    document.querySelectorAll('.qr-strength').forEach(sel => {
+        const i = Number(sel.dataset.i);
+        if (quickRels[i]) sel.value = quickRels[i].strength || 3;
+        sel.addEventListener('change', () => { quickRels[i].strength = Number(sel.value); });
+    });
 }
 
 async function quickSubmit() {
@@ -1183,26 +1312,28 @@ async function quickSubmit() {
     if (!name) { alert('请填写节点名称'); return; }
     const catId = Number(document.getElementById('qaNodeCat').value) || (categories[0]?.id || 0);
     const detail = document.getElementById('qaNodeDetail').value;
+    const title = document.getElementById('qaNodeTitle').value.trim();
+    const company = document.getElementById('qaNodeCompany').value.trim();
     const parentId = Number(document.getElementById('qaParentNode').value);
     const relLabel = document.getElementById('qaRelLabel').value || '关联';
     const relType = document.getElementById('qaRelType').value;
     const relDir = document.getElementById('qaRelDir').value;
     try {
-        const newNode = await withAuth(() => addNodeAPI(name, catId, detail));
-        // 创建与上级节点的关系
+        const newNode = await withAuth(() => addNodeAPI(name, catId, detail, { title, company }));
         if (parentId) {
             const src = relDir === 'parent2new' ? parentId : newNode.id;
             const tgt = relDir === 'parent2new' ? newNode.id : parentId;
             await withAuth(() => addEdgeAPI(src, tgt, relLabel, relType));
         }
-        // 额外的下级关联
         for (const rel of quickRels) {
-            if (rel.targetId) await withAuth(() => addEdgeAPI(newNode.id, rel.targetId, rel.label, rel.type));
+            if (rel.targetId) await withAuth(() => addEdgeAPI(newNode.id, rel.targetId, rel.label, rel.type, rel.strength || 3));
         }
         qaParentId = parentId;
         quickRels = [];
         document.getElementById('qaNodeName').value = '';
         document.getElementById('qaNodeDetail').value = '';
+        document.getElementById('qaNodeTitle').value = '';
+        document.getElementById('qaNodeCompany').value = '';
         renderQuickRels();
         await refreshDataPanel('quickAdd');
         alert('✅ 创建成功！节点已关联到上级。');
@@ -1271,18 +1402,20 @@ function findAllPaths(startId, endId, maxDepth = 5) {
 function renderImportExportPanel() {
     document.getElementById('panelImportExport').innerHTML = `
         <h3 style="margin-bottom:12px;">📤 导出数据</h3>
+        <p style="font-size:0.8rem;color:#64748b;margin-bottom:8px;">导出包含节点全部字段（名称/职位/公司/电话/邮箱/微信/标签/重要度等）+ 关系全部字段（标签/类型/强度/备注）</p>
         <button class="btn btn-primary" id="exportNowBtn">📥 导出 JSON 文件</button>
         <hr />
         <h3 style="margin-bottom:12px;">📥 导入数据</h3>
+        <p style="font-size:0.8rem;color:#64748b;margin-bottom:8px;">⚠️ 导入将清空现有数据。支持 v1.0+ 格式（含完整字段）</p>
         <textarea id="jsonImportArea" rows="6" placeholder="粘贴 JSON 数据..." style="width:100%;padding:12px;border-radius:12px;border:1px solid #cbd5e1;font-size:0.8rem;font-family:monospace;"></textarea>
         <button class="btn btn-primary" id="importNowBtn" style="margin-top:8px;">📤 导入并替换</button>
         <hr />
         <h3 style="margin-bottom:12px;">📋 批量文本导入</h3>
-        <p style="font-size:0.8rem;color:#64748b;">节点：每行 "名称,二级分类,详情"</p>
-        <textarea id="batchNodesInput" rows="3" placeholder="张三,朋友,大学同学" style="width:100%;padding:12px;border-radius:12px;border:1px solid #cbd5e1;font-size:0.8rem;"></textarea>
+        <p style="font-size:0.8rem;color:#64748b;">节点：每行 "名称,二级分类,详情,职位,公司,电话,标签"（后4项可选）</p>
+        <textarea id="batchNodesInput" rows="3" placeholder="张三,朋友,大学同学,CTO,云创科技,138xxxx,重要" style="width:100%;padding:12px;border-radius:12px;border:1px solid #cbd5e1;font-size:0.8rem;"></textarea>
         <button class="btn" id="execBatchNodesBtn" style="margin-top:8px;">批量添加节点</button>
-        <p style="font-size:0.8rem;color:#64748b;margin-top:12px;">关系：每行 "源名称,目标名称,标签,类型"</p>
-        <textarea id="batchEdgesInput" rows="3" placeholder="张三,李四,同事,colleague" style="width:100%;padding:12px;border-radius:12px;border:1px solid #cbd5e1;font-size:0.8rem;"></textarea>
+        <p style="font-size:0.8rem;color:#64748b;margin-top:12px;">关系：每行 "源名称,目标名称,标签,类型,强度"（强度可选，默认3）</p>
+        <textarea id="batchEdgesInput" rows="3" placeholder="张三,李四,同事,colleague,4" style="width:100%;padding:12px;border-radius:12px;border:1px solid #cbd5e1;font-size:0.8rem;"></textarea>
         <button class="btn" id="execBatchEdgesBtn" style="margin-top:8px;">批量添加关系</button>`;
     document.getElementById('exportNowBtn').onclick = exportJSON;
     document.getElementById('importNowBtn').onclick = importJSON;
@@ -1291,9 +1424,37 @@ function renderImportExportPanel() {
 }
 
 function exportJSON() {
-    const data = { categories, nodes, edges };
+    // 导出完整节点和关系数据（含所有字段）
+    const exportNodes = getActiveNodes().map(n => ({
+        name: n.name, category_id: n.categoryId,
+        title: n.title || '', company: n.company || '',
+        phone: n.phone || '', email: n.email || '', wechat: n.wechat || '',
+        tags: n.tags || '', importance: n.importance || 3,
+        note: n.detail || ''
+    }));
+    const exportEdges = getActiveEdges().map(e => {
+        const src = getNodeById(e.source), tgt = getNodeById(e.target);
+        return {
+            source_name: src ? src.name : '(未知)',
+            target_name: tgt ? tgt.name : '(未知)',
+            label: e.label, relation_type: e.type,
+            strength: e.strength || 3, note: e.note || ''
+        };
+    });
+    const data = {
+        version: '1.0',
+        exported_at: new Date().toISOString(),
+        categories: allApiCategories.filter(c => Number(c.parent_id) === 0).map(p => ({
+            name: p.name, color: p.color || '#409EFF',
+            children: allApiCategories.filter(c => Number(c.parent_id) === p.id).map(c => ({
+                name: c.name, color: c.color || '#409EFF'
+            }))
+        })),
+        nodes: exportNodes,
+        edges: exportEdges
+    };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'relation_data.json'; a.click(); URL.revokeObjectURL(a.href);
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'relation_data_v1.0_' + new Date().toISOString().slice(0,10) + '.json'; a.click(); URL.revokeObjectURL(a.href);
 }
 
 async function importJSON() {
@@ -1301,14 +1462,45 @@ async function importJSON() {
     try {
         const d = JSON.parse(document.getElementById('jsonImportArea').value);
         if (!confirm('⚠️ 此操作将清空现有数据并导入新数据，确定继续？')) return;
-        for (const cat of (d.categories || [])) await addCategoryAPI(cat.secondaryName || cat.name || cat.primaryName, 0, cat.color || '#409EFF');
-        await loadDataFromAPI();
-        const nameToId = {};
-        for (const node of (d.nodes || [])) { if (node.deleted) continue; const r = await addNodeAPI(node.name, node.categoryId||categories[0]?.id||1, node.detail||''); nameToId[node.id]=r.id; }
-        for (const edge of (d.edges || [])) { if (edge.deleted) continue; const s=nameToId[edge.source], t=nameToId[edge.target]; if(s&&t) await addEdgeAPI(s,t,edge.label,edge.type); }
+
+        // 1. 导入分类
+        const catNameToId = {};
+        for (const p of (d.categories || [])) {
+            const pCreated = await addCategoryAPI(p.name, 0, p.color || '#409EFF');
+            for (const c of (p.children || [])) {
+                const cCreated = await addCategoryAPI(c.name, pCreated.id, c.color || '#409EFF');
+                catNameToId[c.name] = cCreated.id;
+            }
+        }
+
+        // 2. 导入节点（保留全部字段）
+        await loadDataFromAPI(); // 刷新分类数据
+        const seqToId = [];
+        for (const node of (d.nodes || [])) {
+            const r = await addNodeAPI(node.name, node.category_id || categories[0]?.id || 0, node.note || node.detail || '', {
+                title: node.title || '', company: node.company || '',
+                phone: node.phone || '', email: node.email || '', wechat: node.wechat || '',
+                tags: node.tags || '', importance: node.importance || 3
+            });
+            seqToId.push(r.id);
+        }
+
+        // 3. 导入关系（基于顺序索引映射，而非名字）
+        const nodesAfter = (await api('GET', '/nodes?page_size=999')).data;
+        const nodeList = nodesAfter && nodesAfter.list ? nodesAfter.list : [];
+        for (const edge of (d.edges || [])) {
+            const srcNode = nodeList.find(n => n.name === edge.source_name);
+            const tgtNode = nodeList.find(n => n.name === edge.target_name);
+            if (srcNode && tgtNode) {
+                await addEdgeAPI(srcNode.id, tgtNode.id,
+                    edge.label || edge.relation || '关联',
+                    edge.relation_type || edge.type || 'default',
+                    edge.strength || 3, edge.note || '');
+            }
+        }
         await refreshDataPanel('importExport');
-        alert('导入成功');
-    } catch(e) { alert('导入失败: '+e.message); }
+        alert('✅ 导入成功！');
+    } catch(e) { alert('导入失败: ' + e.message); }
 }
 
 async function batchAddNodes() {
@@ -1318,7 +1510,9 @@ async function batchAddNodes() {
             const parts = line.split(',').map(p=>p.trim());
             if (parts[0] && parts[1]) {
                 const cat = categories.find(c => c.secondaryName === parts[1]);
-                await withAuth(() => addNodeAPI(parts[0], cat ? cat.id : categories[0]?.id || 1, parts[2] || ''));
+                await withAuth(() => addNodeAPI(parts[0], cat ? cat.id : categories[0]?.id || 1, parts[2] || '', {
+                    title: parts[3] || '', company: parts[4] || '', phone: parts[5] || '', tags: parts[6] || ''
+                }));
             }
         }
         await refreshDataPanel('importExport');
@@ -1334,7 +1528,7 @@ async function batchAddEdges() {
             const parts = line.split(',').map(p=>p.trim());
             if (parts.length >= 2) {
                 const s = getNodeIdByName(parts[0]), t = getNodeIdByName(parts[1]);
-                if (s && t) await withAuth(() => addEdgeAPI(s, t, parts[2] || '关联', parts[3] || 'friend'));
+                if (s && t) await withAuth(() => addEdgeAPI(s, t, parts[2] || '关联', parts[3] || 'default', parseInt(parts[4]) || 3, ''));
             }
         }
         await refreshDataPanel('importExport');
