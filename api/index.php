@@ -18,6 +18,7 @@ require_once __DIR__ . '/controllers/AuthController.php';
 require_once __DIR__ . '/controllers/CategoryController.php';
 require_once __DIR__ . '/controllers/NodeController.php';
 require_once __DIR__ . '/controllers/EdgeController.php';
+require_once __DIR__ . '/controllers/AdminController.php';
 
 // 解析路由
 $requestUri    = $_SERVER['REQUEST_URI'] ?? '/';
@@ -101,6 +102,26 @@ try {
     }
     elseif ($requestMethod === 'DELETE' && count($segments) === 3 && $segments[0] === 'edges' && $segments[2] === 'force') {
         (new EdgeController())->forceDelete((int)$segments[1]);
+    }
+
+    // ===== Admins =====
+    elseif ($requestMethod === 'GET' && $segments === ['admins']) {
+        (new AdminController())->index();
+    }
+    elseif ($requestMethod === 'POST' && $segments === ['admins']) {
+        (new AdminController())->store();
+    }
+    elseif ($requestMethod === 'GET' && count($segments) === 2 && $segments[0] === 'admins') {
+        (new AdminController())->show((int)$segments[1]);
+    }
+    elseif ($requestMethod === 'PUT' && count($segments) === 2 && $segments[0] === 'admins') {
+        (new AdminController())->update((int)$segments[1]);
+    }
+    elseif ($requestMethod === 'DELETE' && count($segments) === 2 && $segments[0] === 'admins') {
+        (new AdminController())->destroy((int)$segments[1]);
+    }
+    elseif ($requestMethod === 'POST' && count($segments) === 3 && $segments[0] === 'admins' && $segments[2] === 'reset-password') {
+        (new AdminController())->resetPassword((int)$segments[1]);
     }
 
     else {
