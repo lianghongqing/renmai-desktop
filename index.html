@@ -175,9 +175,29 @@
         .loading-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255,255,255,0.8); z-index: 2000; display: flex; justify-content: center; align-items: center; font-size: 1.2rem; color: #2c5368; }
         .form-group label { display: block; margin-bottom: 5px; font-weight: 500; }
         hr { margin: 12px 0; }
+
+        /* Toast 通知 */
+        .toast-container { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); z-index: 9999; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+        .toast { pointer-events: auto; min-width: 200px; max-width: 480px; padding: 12px 20px; border-radius: 12px; font-size: 0.85rem; font-weight: 500; color: #fff; box-shadow: 0 8px 24px rgba(0,0,0,0.18); animation: toastIn 0.35s ease, toastOut 0.3s ease 2.5s forwards; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+        .toast.success { background: linear-gradient(135deg, #059669, #10b981); }
+        .toast.error { background: linear-gradient(135deg, #dc2626, #ef4444); }
+        .toast.warn { background: linear-gradient(135deg, #d97706, #f59e0b); }
+        .toast.info { background: linear-gradient(135deg, #2563eb, #3b82f6); }
+        @keyframes toastIn { from { opacity: 0; transform: translateY(-20px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes toastOut { from { opacity: 1; } to { opacity: 0; transform: translateY(-10px); } }
+
+        /* 搜索结果列表 */
+        .search-results { background: #fff; border: 2px solid #3b82f6; border-radius: 16px; padding: 16px; margin-top: 8px; max-height: 220px; overflow-y: auto; display: none; }
+        .search-results.active { display: block; }
+        .search-result-item { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; cursor: pointer; font-size: 0.82rem; }
+        .search-result-item:hover { background: #eff6ff; }
+        .search-result-item .match-name { font-weight: 600; color: #1e40af; }
+        .search-result-item .match-info { color: #64748b; font-size: 0.72rem; }
+        .search-result-item .match-highlight { background: #fef08a; padding: 0 2px; border-radius: 2px; }
     </style>
 </head>
 <body>
+<div class="toast-container" id="toastContainer"></div>
 <div class="loading-overlay" id="loadingOverlay">🔄 加载数据中...</div>
 <div class="dashboard">
     <div class="header">
@@ -358,7 +378,8 @@ async function loadDataFromAPI() {
         phone: n.phone || '', email: n.email || '', wechat: n.wechat || '',
         avatar: n.avatar || '', tags: n.tags || '', importance: Number(n.importance) || 3,
         x_pos: Number(n.x_pos) || 0, y_pos: Number(n.y_pos) || 0,
-        detail: n.note || '', deleted: !!Number(n.is_deleted)
+        detail: n.note || '', deleted: !!Number(n.is_deleted),
+        created_at: n.created_at || ''
     }));
     const edgeData = edgeRes.data;
     const edgeList = Array.isArray(edgeData) ? edgeData : (edgeData && edgeData.list ? edgeData.list : []);
@@ -384,20 +405,8 @@ const TYPE_LABELS = { family:'家人', friend:'朋友', colleague:'同事', comp
 const TYPE_OPTS_HTML = '<option value="family">家人</option><option value="friend">朋友</option><option value="colleague">同事</option><option value="company_relation">公司</option><option value="social_platform">社交</option><option value="business">业务</option><option value="default">其他</option>';
 function typeLabel(type) { return TYPE_LABELS[type] || type; }
 
-// 根据节点分类自动推荐关系类型
-function suggestTypeByCategory(catId) {
-    const cat = allApiCategories.find(c => Number(c.id) === Number(catId));
-    if (!cat) return 'default';
-    const name = cat.name;
-    if (/家人|亲属|亲戚|家庭/.test(name)) return 'family';
-    if (/朋友/.test(name)) return 'friend';
-    if (/同学|校友/.test(name)) return 'friend';
-    if (/同事/.test(name)) return 'colleague';
-    if (/公司|企业|机构/.test(name)) return 'company_relation';
-    if (/社交|平台|媒体/.test(name)) return 'social_platform';
-    if (/客户|合作|伙伴|榜样/.test(name)) return 'business';
-    return 'default';
-}
+// 根据节点分类自动推荐关系类型 — 已移除自动推荐，保留手动选择
+// ==================== 便捷函数 ====================
 
 // BFS 构建以"我"为中心的层级树
 function buildTreeFromRoot(rootId) {
@@ -496,7 +505,7 @@ function getRelatedSet(nodeId, adj) {
     return set;
 }
 
-function renderGraphWithHighlight(highlightNodeId, filterPrimary = null) {
+function renderGraphWithHighlight(highlightNodeId, filterPrimary = null, highlightSet = null) {
     let activeNodes = getActiveNodes();
     if (filterPrimary) {
         activeNodes = activeNodes.filter(node => {
@@ -508,10 +517,20 @@ function renderGraphWithHighlight(highlightNodeId, filterPrimary = null) {
         activeNodes.some(n => n.id === edge.source) && activeNodes.some(n => n.id === edge.target)
     );
     const adj = buildAdj();
-    let relatedSet = new Set();
-    if (highlightNodeId && activeNodes.some(n => n.id === highlightNodeId)) {
+    let relatedSet;
+    if (highlightSet && highlightSet.size > 0) {
+        // 搜索多节点高亮：高亮匹配节点 + 它们之间的连线
+        relatedSet = new Set(highlightSet);
+        activeEdges.forEach(e => {
+            if (relatedSet.has(e.source) && relatedSet.has(e.target)) {
+                // 两边都在匹配集中，连线也高亮
+            }
+        });
+    } else if (highlightNodeId && activeNodes.some(n => n.id === highlightNodeId)) {
         relatedSet = getRelatedSet(highlightNodeId, adj);
-    } else { activeNodes.forEach(n => relatedSet.add(n.id)); }
+    } else {
+        relatedSet = new Set(); activeNodes.forEach(n => relatedSet.add(n.id));
+    }
     const styledNodes = activeNodes.map(node => ({
         id: String(node.id), name: node.name, category: 0,
         symbolSize: 16 + (node.importance || 3) * 8,  // importance 1-5 → 24-56px
@@ -660,7 +679,15 @@ function renderDashboard() {
         <table class="data-table">
             <thead><tr><th>名称</th><th>分类</th><th>重要度</th><th>关联</th><th>职位/公司</th></tr></thead>
             <tbody>
-                ${activeNodes.slice(-8).reverse().map(n => {
+                ${(() => {
+                    const sorted = [...activeNodes].sort((a, b) => {
+                        if (a.created_at && b.created_at) return b.created_at.localeCompare(a.created_at);
+                        if (a.created_at) return -1;
+                        if (b.created_at) return 1;
+                        return 0;
+                    });
+                    return sorted.slice(0, 8);
+                })().map(n => {
                     const cat = getCategoryById(n.categoryId);
                     const stars = '⭐'.repeat(n.importance||3);
                     const info = [n.title, n.company].filter(Boolean).join(' / ') || '-';
@@ -726,7 +753,6 @@ function renderNodesPanel() {
         <div class="panel-toolbar">
             <input type="text" class="search-input" id="nodeTableSearch" value="${escapeHtml(nodeSearch)}" placeholder="搜索节点..." />
             <select id="nodeTableCatFilter">${catOpts}</select>
-            <button class="btn btn-primary btn-sm" id="addNodeFormBtn">+ 添加节点</button>
             <button class="btn btn-danger btn-sm" id="batchDelNodesBtn">🗑 批量删除</button>
             <button class="btn btn-sm" id="refreshNodesPanelBtn">⟳ 刷新</button>
         </div>
@@ -761,7 +787,6 @@ function renderNodesPanel() {
     // 事件绑定
     document.getElementById('nodeTableSearch').addEventListener('input', debounce(e => { nodeSearch = e.target.value; renderNodesPanel(); }, 300));
     document.getElementById('nodeTableCatFilter').addEventListener('change', e => { nodeCatFilter = Number(e.target.value); renderNodesPanel(); });
-    document.getElementById('addNodeFormBtn').onclick = openAddNodeForm;
     document.getElementById('batchDelNodesBtn').onclick = batchDeleteNodes;
     document.getElementById('refreshNodesPanelBtn').onclick = () => refreshDataPanel('nodes');
     document.getElementById('nodeChkAll').onchange = function() {
@@ -814,7 +839,7 @@ function closeNodeEditor() { document.getElementById('nodeEditPanel').classList.
 
 async function saveNodeEdit() {
     const name = document.getElementById('editNodeName').value.trim();
-    if (!name) { alert('名称不能为空'); return; }
+    if (!name) { showToast('名称不能为空', 'warn'); return; }
     const data = {
         name,
         category_id: Number(document.getElementById('editNodeCat').value),
@@ -838,19 +863,19 @@ async function saveNodeEdit() {
         }
         closeNodeEditor();
         await refreshDataPanel('nodes');
-    } catch(e) { alert('保存失败: '+e.message); }
+    } catch(e) { showToast('保存失败: '+e.message, 'error'); }
 }
 
 async function quickDeleteNode(nodeId) {
     if (!confirm('将此节点移入回收站？')) return;
-    try { await withAuth(() => deleteNodeAPI(nodeId)); await refreshDataPanel('nodes'); } catch(e) { alert('失败: '+e.message); }
+    try { await withAuth(() => deleteNodeAPI(nodeId)); await refreshDataPanel('nodes'); } catch(e) { showToast('操作失败: '+e.message, 'error'); }
 }
 
 async function batchDeleteNodes() {
     const checked = [...document.querySelectorAll('.node-chk:checked')].map(cb => Number(cb.dataset.id));
     if (!checked.length) return;
     if (!confirm(`确认将 ${checked.length} 个节点移入回收站？`)) return;
-    try { for (const id of checked) await withAuth(() => deleteNodeAPI(id)); await refreshDataPanel('nodes'); } catch(e) { alert('失败: '+e.message); }
+    try { for (const id of checked) await withAuth(() => deleteNodeAPI(id)); await refreshDataPanel('nodes'); } catch(e) { showToast('操作失败: '+e.message, 'error'); }
 }
 
 // ===== 关系管理 =====
@@ -934,8 +959,10 @@ function renderEdgesPanel() {
             <button class="btn btn-sm ${edgesViewMode==='tree'?'btn-primary':''}" onclick="edgesViewMode='tree';renderEdgesPanel();">🌲 树形视图</button>
             <button class="btn btn-sm ${edgesViewMode==='flat'?'btn-primary':''}" onclick="edgesFlatPage=1;edgesViewMode='flat';renderEdgesPanel();">📋 平铺视图</button>
             <select id="edgeTreeRoot" style="padding:4px 10px;border-radius:20px;border:1px solid #cbd5e1;font-size:0.75rem;${edgesViewMode!=='tree'?'display:none;':''}">
-                ${activeNodes.map(n => `<option value="${n.id}" ${n.id===root?.id?'selected':''}>根: ${escapeHtml(n.name)}</option>`).join('')}
+                <option value="0" ${!edgesRootId?'selected':''}>🌐 自动（以"我"为根）</option>
+                ${activeNodes.map(n => `<option value="${n.id}" ${n.id===root?.id&&edgesRootId?'selected':''}>${escapeHtml(n.name)}</option>`).join('')}
             </select>
+            <button class="btn btn-xs" style="${edgesViewMode!=='tree'?'display:none;':''}" onclick="edgesRootId=null;document.getElementById('edgeTreeRoot').value='0';renderEdgesPanel();">🔄 重置根</button>
             <input type="text" class="search-input" id="edgeTableSearch" placeholder="搜索..." style="width:120px;" />
             <button class="btn btn-primary btn-sm" id="addEdgeQuickBtn">+ 快速添加</button>
             <button class="btn btn-sm" id="refreshEdgesPanelBtn">⟳ 刷新</button>
@@ -945,14 +972,14 @@ function renderEdgesPanel() {
             <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;">
                 <div><label style="font-size:0.7rem;display:block;">上级节点</label><select id="eqSrc" style="padding:6px;border-radius:8px;border:1px solid #cbd5e1;">${nodeOpts}</select></div>
                 <div style="font-size:1.2rem;padding-top:12px;">→</div>
-                <div><label style="font-size:0.7rem;display:block;">关系标签</label><input id="eqLabel" value="关联" style="padding:6px;border-radius:8px;border:1px solid #cbd5e1;width:80px;" /></div>
+                <div><label style="font-size:0.7rem;display:block;">关系标签</label><input id="eqLabel" value="朋友" style="padding:6px;border-radius:8px;border:1px solid #cbd5e1;width:80px;" /></div>
                 <div><label style="font-size:0.7rem;display:block;">目标节点</label><select id="eqTgt" style="padding:6px;border-radius:8px;border:1px solid #cbd5e1;">${nodeOpts}</select></div>
                 <div><label style="font-size:0.7rem;display:block;">类型</label><select id="eqType" style="padding:6px;border-radius:8px;border:1px solid #cbd5e1;">${TYPE_OPTS_HTML}</select></div>
                 <div><label style="font-size:0.7rem;display:block;">强度(1-5)</label><select id="eqStrength" style="padding:6px;border-radius:8px;border:1px solid #cbd5e1;"><option value="1">1</option><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option><option value="5">5</option></select></div>
                 <button class="btn btn-primary btn-sm" id="eqSaveBtn">✓ 添加</button>
                 <button class="btn btn-sm" id="eqCancelBtn">✕ 取消</button>
             </div>
-            <div class="tip-small">选择目标后类型自动推荐，强度影响图谱线条粗细</div>
+            <div class="tip-small">强度影响图谱线条粗细</div>
         </div>
         <table class="data-table" id="edgesDataTable">
             <thead><tr>
@@ -976,7 +1003,8 @@ function renderEdgesPanel() {
     const rootSel = document.getElementById('edgeTreeRoot');
     if (rootSel) {
         rootSel.addEventListener('change', function() {
-            edgesRootId = Number(this.value);
+            const val = Number(this.value);
+            edgesRootId = val > 0 ? val : null;
             renderEdgesPanel();
         });
     }
@@ -994,26 +1022,16 @@ function renderEdgesPanel() {
         bar.style.display = bar.style.display==='none'?'block':'none';
     };
     document.getElementById('eqCancelBtn').onclick = () => document.getElementById('edgeQuickAddBar').style.display='none';
-    document.getElementById('eqTgt').addEventListener('change', function() {
-        const tgtNode = getNodeById(Number(this.value));
-        if (tgtNode) {
-            const sugType = suggestTypeByCategory(tgtNode.categoryId);
-            document.getElementById('eqType').value = sugType;
-            const tgtCat = allApiCategories.find(c => Number(c.id)===Number(tgtNode.categoryId));
-            const labels = { '家人':'亲属', '朋友':'朋友', '同学':'同学', '同事':'同事', '科技公司':'任职', '投资机构':'投资', '社交媒体':'账号', '榜样偶像':'榜样' };
-            if (tgtCat && labels[tgtCat.name]) document.getElementById('eqLabel').value = labels[tgtCat.name];
-        }
-    });
-    // 初始化
+    // 初始化（保留手动选择）
     let initTgt = activeNodes.find(n => n.id !== (me?me.id:0));
     if (initTgt) {
         document.getElementById('eqTgt').value = initTgt.id;
-        document.getElementById('eqType').value = suggestTypeByCategory(initTgt.categoryId);
+        document.getElementById('eqType').value = 'friend';
     }
     document.getElementById('eqSaveBtn').onclick = async () => {
         const src = Number(document.getElementById('eqSrc').value);
         const tgt = Number(document.getElementById('eqTgt').value);
-        if (src === tgt) { alert('不能与自己建立关系'); return; }
+        if (src === tgt) { showToast('不能与自己建立关系', 'warn'); return; }
         try {
             await withAuth(() => addEdgeAPI(src, tgt,
                 document.getElementById('eqLabel').value,
@@ -1022,19 +1040,19 @@ function renderEdgesPanel() {
                 ''));
             document.getElementById('edgeQuickAddBar').style.display = 'none';
             await refreshDataPanel('edges');
-        } catch(e) { alert('失败: '+e.message); }
+        } catch(e) { showToast('操作失败: '+e.message, 'error'); }
     };
     document.getElementById('refreshEdgesPanelBtn').onclick = () => refreshDataPanel('edges');
 
     // inline edit
     document.querySelectorAll('#panelEdges .inline-edit').forEach(inp => {
         inp.addEventListener('change', async () => {
-            try { await withAuth(() => updateEdgeAPI(Number(inp.dataset.id), { [inp.dataset.field]: inp.value })); await refreshDataPanel('edges'); } catch(e) { alert('失败: '+e.message); }
+            try { await withAuth(() => updateEdgeAPI(Number(inp.dataset.id), { [inp.dataset.field]: inp.value })); await refreshDataPanel('edges'); } catch(e) { showToast('操作失败: '+e.message, 'error'); }
         });
     });
     document.querySelectorAll('#panelEdges .inline-select').forEach(sel => {
         sel.addEventListener('change', async () => {
-            try { await withAuth(() => updateEdgeAPI(Number(sel.dataset.id), { relation_type: sel.value })); await refreshDataPanel('edges'); } catch(e) { alert('失败: '+e.message); }
+            try { await withAuth(() => updateEdgeAPI(Number(sel.dataset.id), { relation_type: sel.value })); await refreshDataPanel('edges'); } catch(e) { showToast('操作失败: '+e.message, 'error'); }
         });
     });
 }
@@ -1052,12 +1070,12 @@ function editEdgeForm(edgeId) {
         label: label || e.label,
         strength: strength ? parseInt(strength) : (e.strength||3),
         note: note !== null ? note : (e.note||'')
-    })).then(() => refreshDataPanel('edges')).catch(err => alert('失败: '+err.message));
+    })).then(() => refreshDataPanel('edges')).catch(err => showToast('编辑失败: '+err.message, 'error'));
 }
 
 async function quickDeleteEdge(edgeId) {
     if (!confirm('删除此关系？')) return;
-    try { await withAuth(() => deleteEdgeAPI(edgeId)); await refreshDataPanel('edges'); } catch(e) { alert('失败: '+e.message); }
+    try { await withAuth(() => deleteEdgeAPI(edgeId)); await refreshDataPanel('edges'); } catch(e) { showToast('操作失败: '+e.message, 'error'); }
 }
 
 // ===== 分类管理 =====
@@ -1139,7 +1157,7 @@ function hideCatForm() { document.getElementById('catAddForm').style.display = '
 
 async function saveCatForm() {
     const name = document.getElementById('catFormName').value.trim();
-    if (!name) { alert('分类名称不能为空'); return; }
+    if (!name) { showToast('分类名称不能为空', 'warn'); return; }
     const parentId = catFormMode.isSecondary ? Number(document.getElementById('catFormParent').value) : 0;
     const color = document.getElementById('catFormColor').value;
     try {
@@ -1150,7 +1168,7 @@ async function saveCatForm() {
         }
         hideCatForm();
         await refreshDataPanel('categories');
-    } catch(e) { alert('失败: '+e.message); }
+    } catch(e) { showToast('操作失败: '+e.message, 'error'); }
 }
 
 function editCategoryForm(id, name, color, parentId) {
@@ -1166,10 +1184,10 @@ function editCategoryForm(id, name, color, parentId) {
 }
 
 async function deleteCategoryConfirm(id) {
-    if (nodes.some(n => n.categoryId === id && !n.deleted)) { alert('该分类下有节点，无法删除'); return; }
-    if (allApiCategories.some(c => Number(c.parent_id) === id)) { alert('该分类下有子分类，无法删除'); return; }
+    if (nodes.some(n => n.categoryId === id && !n.deleted)) { showToast('该分类下有节点，无法删除', 'warn'); return; }
+    if (allApiCategories.some(c => Number(c.parent_id) === id)) { showToast('该分类下有子分类，无法删除', 'warn'); return; }
     if (!confirm('确认删除此分类？')) return;
-    try { await withAuth(() => deleteCategoryAPI(id)); await refreshDataPanel('categories'); } catch(e) { alert('失败: '+e.message); }
+    try { await withAuth(() => deleteCategoryAPI(id)); await refreshDataPanel('categories'); } catch(e) { showToast('操作失败: '+e.message, 'error'); }
 }
 
 // ===== 快速录入 =====
@@ -1205,8 +1223,8 @@ function renderQuickAddPanel() {
             <div class="quick-add-right">
                 <h4 style="margin-bottom:12px;">🔗 自动生成关系</h4>
                 <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:14px;">
-                    <div class="form-group"><label>关系标签</label><input type="text" id="qaRelLabel" value="关联" style="width:100%;padding:8px;border-radius:8px;border:1px solid #cbd5e1;font-size:0.85rem;" /></div>
-                    <div class="form-group"><label>关系类型 <span style="font-size:0.7rem;color:#64748b;">（根据分类自动推荐）</span></label>
+                    <div class="form-group"><label>关系标签</label><input type="text" id="qaRelLabel" value="朋友" style="width:100%;padding:8px;border-radius:8px;border:1px solid #cbd5e1;font-size:0.85rem;" /></div>
+                    <div class="form-group"><label>关系类型</label>
                         <select id="qaRelType" style="width:100%;padding:8px;border-radius:8px;border:1px solid #cbd5e1;font-size:0.85rem;">${TYPE_OPTS_HTML}</select>
                     </div>
                     <div class="form-group"><label>方向</label>
@@ -1232,23 +1250,10 @@ function renderQuickAddPanel() {
             <button class="btn" id="qaClearBtn">🗑 清空</button>
         </div>`;
 
-    // 分类变更自动推荐类型和标签
+    // 分类变更时更新预览
     document.getElementById('qaNodeCat').addEventListener('change', function() {
-        const catId = Number(this.value);
-        const sugType = suggestTypeByCategory(catId);
-        document.getElementById('qaRelType').value = sugType;
-        const cat = allApiCategories.find(c => Number(c.id) === catId);
-        const labels = { '家人':'亲属', '朋友':'朋友', '同学':'同学', '同事':'同事', '科技公司':'任职', '投资机构':'投资', '社交媒体':'账号', '榜样偶像':'榜样' };
-        if (cat && labels[cat.name]) document.getElementById('qaRelLabel').value = labels[cat.name];
         updateQAPreview();
     });
-    // 初始化类型建议
-    setTimeout(() => {
-        const initCat = Number(document.getElementById('qaNodeCat').value);
-        if (initCat) {
-            document.getElementById('qaRelType').value = suggestTypeByCategory(initCat);
-        }
-    }, 50);
 
     function updateQAPreview() {
         const parentId = Number(document.getElementById('qaParentNode').value);
@@ -1266,7 +1271,7 @@ function renderQuickAddPanel() {
     updateQAPreview();
 
     document.getElementById('qaAddRelBtn').onclick = () => {
-        quickRels.push({ targetId: 0, label: '关联', type: 'friend' });
+        quickRels.push({ targetId: 0, label: '朋友', type: 'friend' });
         renderQuickRels();
     };
     document.getElementById('qaSubmitBtn').onclick = quickSubmit;
@@ -1309,7 +1314,7 @@ function renderQuickRels() {
 
 async function quickSubmit() {
     const name = document.getElementById('qaNodeName').value.trim();
-    if (!name) { alert('请填写节点名称'); return; }
+    if (!name) { showToast('请填写节点名称', 'warn'); return; }
     const catId = Number(document.getElementById('qaNodeCat').value) || (categories[0]?.id || 0);
     const detail = document.getElementById('qaNodeDetail').value;
     const title = document.getElementById('qaNodeTitle').value.trim();
@@ -1336,8 +1341,8 @@ async function quickSubmit() {
         document.getElementById('qaNodeCompany').value = '';
         renderQuickRels();
         await refreshDataPanel('quickAdd');
-        alert('✅ 创建成功！节点已关联到上级。');
-    } catch(e) { alert('失败: '+e.message); }
+        showToast('✅ 创建成功！节点已关联到上级。', 'success');
+    } catch(e) { showToast('操作失败: '+e.message, 'error'); }
 }
 
 // ===== 关系探索 =====
@@ -1356,7 +1361,7 @@ function renderPathExplorerPanel() {
     document.getElementById('findPathBtn').onclick = () => {
         const s = Number(document.getElementById('pathStart').value);
         const e = Number(document.getElementById('pathEnd').value);
-        if (!s || !e || s === e) { alert('请选择不同的起止节点'); return; }
+        if (!s || !e || s === e) { showToast('请选择不同的起止节点', 'warn'); return; }
         const paths = findAllPaths(s, e, 5);
         const c = document.getElementById('pathResults');
         if (!paths.length) { c.innerHTML = '<div class="empty-placeholder">未找到路径</div>'; return; }
@@ -1458,7 +1463,7 @@ function exportJSON() {
 }
 
 async function importJSON() {
-    if (!authToken) { alert('请先登录'); showLoginModal(); return; }
+    if (!authToken) { showToast('请先登录', 'warn'); showLoginModal(); return; }
     try {
         const d = JSON.parse(document.getElementById('jsonImportArea').value);
         if (!confirm('⚠️ 此操作将清空现有数据并导入新数据，确定继续？')) return;
@@ -1499,8 +1504,8 @@ async function importJSON() {
             }
         }
         await refreshDataPanel('importExport');
-        alert('✅ 导入成功！');
-    } catch(e) { alert('导入失败: ' + e.message); }
+        showToast('✅ 导入成功！', 'success');
+    } catch(e) { showToast('导入失败: ' + e.message, 'error'); }
 }
 
 async function batchAddNodes() {
@@ -1516,8 +1521,8 @@ async function batchAddNodes() {
             }
         }
         await refreshDataPanel('importExport');
-        alert('批量添加完成');
-    } catch(e) { alert('失败: '+e.message); }
+        showToast('批量添加完成', 'success');
+    } catch(e) { showToast('操作失败: '+e.message, 'error'); }
 }
 
 async function batchAddEdges() {
@@ -1532,8 +1537,8 @@ async function batchAddEdges() {
             }
         }
         await refreshDataPanel('importExport');
-        alert('批量添加完成');
-    } catch(e) { alert('失败: '+e.message); }
+        showToast('批量添加完成', 'success');
+    } catch(e) { showToast('操作失败: '+e.message, 'error'); }
 }
 
 // ===== 回收站 =====
@@ -1576,26 +1581,26 @@ function renderRecyclePanel() {
 }
 
 async function quickRestoreNode(id) {
-    try { await withAuth(() => restoreNodeAPI(id)); await refreshDataPanel('recycle'); } catch(e) { alert('失败: '+e.message); }
+    try { await withAuth(() => restoreNodeAPI(id)); await refreshDataPanel('recycle'); } catch(e) { showToast('操作失败: '+e.message, 'error'); }
 }
 
 async function quickForceDeleteNode(id) {
     if (!confirm('⚠️ 永久删除后无法恢复，确定？')) return;
-    try { await withAuth(() => forceDeleteNodeAPI(id)); await refreshDataPanel('recycle'); } catch(e) { alert('失败: '+e.message); }
+    try { await withAuth(() => forceDeleteNodeAPI(id)); await refreshDataPanel('recycle'); } catch(e) { showToast('操作失败: '+e.message, 'error'); }
 }
 
 async function batchRestoreNodes() {
     const checked = [...document.querySelectorAll('.recycle-chk:checked')].map(cb => Number(cb.dataset.id));
     if (!checked.length) return;
     if (!confirm(`恢复 ${checked.length} 个节点？`)) return;
-    try { for (const id of checked) await withAuth(() => restoreNodeAPI(id)); await refreshDataPanel('recycle'); } catch(e) { alert('失败: '+e.message); }
+    try { for (const id of checked) await withAuth(() => restoreNodeAPI(id)); await refreshDataPanel('recycle'); } catch(e) { showToast('操作失败: '+e.message, 'error'); }
 }
 
 async function batchForceDeleteNodes() {
     const checked = [...document.querySelectorAll('.recycle-chk:checked')].map(cb => Number(cb.dataset.id));
     if (!checked.length) return;
     if (!confirm(`⚠️ 永久删除 ${checked.length} 个节点，无法恢复！确定？`)) return;
-    try { for (const id of checked) await withAuth(() => forceDeleteNodeAPI(id)); await refreshDataPanel('recycle'); } catch(e) { alert('失败: '+e.message); }
+    try { for (const id of checked) await withAuth(() => forceDeleteNodeAPI(id)); await refreshDataPanel('recycle'); } catch(e) { showToast('操作失败: '+e.message, 'error'); }
 }
 
 // ===== 导航切换 =====
@@ -1657,6 +1662,15 @@ function escapeHtml(str) { if (!str) return ''; return String(str).replace(/[&<>
 function randomColor() { return '#' + Math.floor(Math.random()*16777215).toString(16).padStart(6,'0'); }
 function debounce(fn, ms) { let t; return (...args) => { clearTimeout(t); t = setTimeout(()=>fn(...args), ms); }; }
 
+function showToast(msg, type = 'info') {
+    const icons = { success: '✅', error: '❌', warn: '⚠️', info: 'ℹ️' };
+    const el = document.createElement('div');
+    el.className = 'toast ' + type;
+    el.innerHTML = '<span>' + (icons[type]||'') + '</span> ' + msg;
+    document.getElementById('toastContainer').appendChild(el);
+    setTimeout(() => el.remove(), 3000);
+}
+
 // ===== 初始化 =====
 async function init() {
     await loadDataFromAPI();
@@ -1681,11 +1695,48 @@ async function init() {
         renderQuickFilterBar();
     };
 
-    // 搜索节点
+    // 搜索节点 — 全字段模糊匹配 + 多节点高亮
     document.getElementById('searchNodeBtn').onclick = () => {
-        const kw = document.getElementById('nodeSearchInput').value.trim();
-        if (kw) { const f = getActiveNodes().find(n => n.name.includes(kw)); if (f) focusOnNode(f.id); else alert('未找到'); }
+        const kw = document.getElementById('nodeSearchInput').value.trim().toLowerCase();
+        if (!kw) { showToast('请输入搜索关键词', 'warn'); return; }
+        // 搜索所有字段
+        const matches = getActiveNodes().filter(n => {
+            const fields = [n.name, n.title, n.company, n.phone, n.email, n.wechat, n.tags, n.detail];
+            return fields.some(f => (f || '').toLowerCase().includes(kw));
+        });
+        if (!matches.length) { showToast('未找到匹配节点', 'warn'); return; }
+        // 高亮所有匹配节点
+        const highlightSet = new Set(matches.map(n => n.id));
+        currentHighlight = matches[0].id;
+        renderGraphWithHighlight(null, currentPrimaryFilter, highlightSet);
+        // 显示详情（第一个匹配节点）
+        renderDetailPanel(matches[0].id, matches[0].name, matches[0].detail, matches[0].categoryId);
+        // 搜索结果列表
+        const highlightKw = (text) => {
+            if (!text) return '';
+            const idx = text.toLowerCase().indexOf(kw);
+            if (idx === -1) return escapeHtml(text);
+            return escapeHtml(text.substring(0, idx)) + '<span class="match-highlight">' + escapeHtml(text.substring(idx, idx + kw.length)) + '</span>' + escapeHtml(text.substring(idx + kw.length));
+        };
+        const listHTML = matches.map(n => {
+            const cat = getCategoryById(n.categoryId);
+            const info = [n.title, n.company].filter(Boolean).join(' / ');
+            return '<div class="search-result-item" onclick="focusOnNode(' + n.id + ')">' +
+                '<span class="match-name">' + highlightKw(n.name) + '</span>' +
+                '<span class="match-info">' + (cat ? cat.primaryName + ' → ' + cat.secondaryName : '') + (info ? ' · ' + escapeHtml(info) : '') + '</span>' +
+                '</div>';
+        }).join('');
+        document.getElementById('detailContent').innerHTML =
+            '<div style="background:#eff6ff;border-radius:12px;padding:12px;margin-bottom:12px;font-size:0.85rem;">🔍 搜索 "<strong>' + escapeHtml(kw) + '</strong>" 找到 <strong>' + matches.length + '</strong> 个匹配</div>' +
+            listHTML;
+        document.getElementById('detailName').textContent = '搜索结果';
+        document.getElementById('detailType').textContent = matches.length + ' 个匹配';
+        showToast('找到 ' + matches.length + ' 个匹配节点', 'success');
     };
+    // 回车搜索
+    document.getElementById('nodeSearchInput').addEventListener('keydown', e => {
+        if (e.key === 'Enter') document.getElementById('searchNodeBtn').click();
+    });
 
     // 数据管理模态框
     const modal = document.getElementById('dataModal');
@@ -1703,7 +1754,7 @@ async function init() {
     document.getElementById('closeLoginBtn').onclick = () => document.getElementById('loginModal').style.display = 'none';
     document.getElementById('doLoginBtn').onclick = async () => {
         const u = document.getElementById('loginUsername').value.trim(), p = document.getElementById('loginPassword').value;
-        try { await loginAPI(u, p); document.getElementById('loginModal').style.display = 'none'; updateAuthUI(); alert('登录成功！'); } catch(e) { document.getElementById('loginError').textContent = e.message; document.getElementById('loginError').style.display = 'block'; }
+        try { await loginAPI(u, p); document.getElementById('loginModal').style.display = 'none'; updateAuthUI(); showToast('登录成功！', 'success'); } catch(e) { document.getElementById('loginError').textContent = e.message; document.getElementById('loginError').style.display = 'block'; }
     };
 
     document.getElementById('loadingOverlay').style.display = 'none';
