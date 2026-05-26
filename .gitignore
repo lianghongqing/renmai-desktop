@@ -1,0 +1,11 @@
+# 数据库配置（含密码）
+api/config/database.php
+
+# 运行时文件
+*.log
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/

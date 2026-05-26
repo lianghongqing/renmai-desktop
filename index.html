@@ -1,0 +1,1521 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>人物关系脉络系统 | 数据管理中心</title>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', 'PingFang SC', Roboto, 'Helvetica Neue', sans-serif;
+            background: linear-gradient(145deg, #f0f4fa 0%, #e6ecf3 100%);
+            min-height: 100vh; padding: 20px;
+        }
+        .dashboard {
+            max-width: 1800px; margin: 0 auto;
+            background: rgba(255,255,255,0.65); backdrop-filter: blur(2px);
+            border-radius: 2rem; box-shadow: 0 25px 45px -12px rgba(0,0,0,0.25);
+            overflow: hidden; padding: 20px;
+        }
+        .header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; margin-bottom: 20px; }
+        h1 { font-size: 1.8rem; font-weight: 600; background: linear-gradient(135deg, #1a2a3a, #2c5368); -webkit-background-clip: text; background-clip: text; color: transparent; margin-left: 12px; display: inline-block; }
+        .sub { color: #5a6e7c; margin-left: 16px; font-size: 0.9rem; border-left: 3px solid #3b82f6; padding-left: 12px; }
+        .toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+        .btn { background: #ffffffdd; backdrop-filter: blur(4px); border: 1px solid #cbd5e1; border-radius: 40px; padding: 6px 18px; font-size: 0.8rem; font-weight: 500; color: #2c5368; cursor: pointer; transition: 0.2s; }
+        .btn-primary { background: #2c7da0; border-color: #2c7da0; color: white; }
+        .btn-primary:hover { background: #1f5e7a; }
+        .btn-sm { padding: 4px 12px; font-size: 0.7rem; }
+        .btn-xs { padding: 2px 8px; font-size: 0.65rem; border-radius: 20px; }
+        .btn:hover { background: #ffffff; border-color: #3b82f6; transform: scale(0.98); }
+        .btn-danger { background: #fee2e2; border-color: #fca5a5; color: #dc2626; }
+        .btn-danger:hover { background: #fecaca; border-color: #ef4444; }
+        .btn-warn { background: #fef3c7; border-color: #fcd34d; color: #b45309; }
+        .btn-auth { background: #f59e0b; border-color: #f59e0b; color: white; }
+        .btn-auth:hover { background: #d97706; }
+        .search-area { display: flex; gap: 12px; align-items: center; background: rgba(255,255,255,0.7); padding: 8px 16px; border-radius: 60px; }
+        .search-input { border: 1px solid #cbd5e1; border-radius: 30px; padding: 6px 16px; width: 200px; outline: none; }
+        .quick-filter { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+        .filter-chip { background: #eef2ff; padding: 4px 16px; border-radius: 40px; font-size: 0.75rem; cursor: pointer; }
+        .filter-chip.active { background: #2c7da0; color: white; }
+        .main-layout { display: flex; gap: 24px; flex-wrap: wrap; }
+        .graph-container { flex: 2; min-width: 500px; background: #ffffffcc; backdrop-filter: blur(4px); border-radius: 1.5rem; padding: 16px; }
+        #relationGraph { width: 100%; height: 550px; background: #fefefe; border-radius: 1.2rem; }
+        .detail-panel { flex: 1.2; min-width: 340px; background: rgba(255,255,255,0.96); border-radius: 1.5rem; padding: 20px 18px; overflow-y: auto; max-height: 600px; }
+        .detail-header { display: flex; justify-content: space-between; border-bottom: 2px solid #e2edf7; padding-bottom: 8px; }
+
+        /* Modal base */
+        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 1000; justify-content: center; align-items: center; }
+        .modal-content { background: #fff; width: 90%; max-width: 1300px; max-height: 85vh; border-radius: 2rem; overflow-y: auto; padding: 24px; }
+        .modal-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #e2edf7; padding-bottom: 12px; margin-bottom: 20px; }
+        .close-modal { font-size: 28px; cursor: pointer; background: none; border: none; }
+
+        /* ===== 数据管理中心侧边栏布局 ===== */
+        .data-mgmt { padding: 0 !important; overflow: hidden !important; display: flex; flex-direction: column; }
+        .data-mgmt .modal-header { padding: 16px 24px; margin-bottom: 0; flex-shrink: 0; }
+        .data-layout { display: flex; flex: 1; overflow: hidden; min-height: 0; }
+        .data-sidebar {
+            width: 220px; min-width: 220px; background: #1e293b; color: #cbd5e1;
+            display: flex; flex-direction: column; padding: 8px 0; overflow-y: auto;
+        }
+        .data-sidebar .nav-section { font-size: 0.65rem; text-transform: uppercase; color: #64748b; padding: 12px 20px 4px; letter-spacing: 1px; }
+        .data-sidebar .nav-item {
+            display: flex; align-items: center; gap: 8px; padding: 10px 20px; cursor: pointer;
+            font-size: 0.85rem; border-left: 3px solid transparent; transition: 0.15s;
+            color: #cbd5e1;
+        }
+        .data-sidebar .nav-item:hover { background: #334155; color: #f1f5f9; }
+        .data-sidebar .nav-item.active { background: #334155; color: #38bdf8; border-left-color: #38bdf8; font-weight: 600; }
+        .data-sidebar .nav-item .badge {
+            margin-left: auto; background: #475569; color: #e2e8f0; font-size: 0.65rem;
+            padding: 1px 8px; border-radius: 20px; min-width: 22px; text-align: center;
+        }
+
+        .data-main { flex: 1; padding: 20px 24px; overflow-y: auto; background: #f8fafc; }
+        .data-main .panel { display: none; }
+        .data-main .panel.active { display: block; }
+
+        /* 统计卡片 */
+        .stats-row { display: flex; gap: 16px; margin-bottom: 24px; }
+        .stat-card {
+            flex: 1; background: white; border-radius: 16px; padding: 16px 20px;
+            border: 1px solid #e2e8f0; display: flex; align-items: center; gap: 14px;
+        }
+        .stat-card .stat-icon { width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 1.2rem; }
+        .stat-card .stat-icon.blue { background: #dbeafe; color: #2563eb; }
+        .stat-card .stat-icon.green { background: #dcfce7; color: #16a34a; }
+        .stat-card .stat-icon.orange { background: #ffedd5; color: #ea580c; }
+        .stat-card .stat-icon.red { background: #fee2e2; color: #dc2626; }
+        .stat-card .stat-info .stat-num { font-size: 1.5rem; font-weight: 700; color: #1e293b; line-height: 1.2; }
+        .stat-card .stat-info .stat-label { font-size: 0.75rem; color: #64748b; }
+
+        /* 表格 */
+        .data-table { width: 100%; border-collapse: collapse; background: white; border-radius: 12px; overflow: hidden; border: 1px solid #e2e8f0; }
+        .data-table th { background: #f1f5f9; padding: 10px 14px; font-size: 0.75rem; text-align: left; color: #475569; font-weight: 600; border-bottom: 1px solid #e2e8f0; white-space: nowrap; }
+        .data-table td { padding: 8px 14px; font-size: 0.8rem; border-bottom: 1px solid #f1f5f9; color: #334155; }
+        .data-table tr:hover td { background: #f8fafc; }
+        .data-table .clickable { cursor: pointer; color: #2563eb; text-decoration: underline; text-underline-offset: 2px; }
+        .data-table .clickable:hover { color: #1d4ed8; }
+        .data-table .inline-edit { border: none; background: transparent; padding: 2px 4px; font-size: 0.8rem; border-radius: 4px; width: 100%; min-width: 60px; outline: none; }
+        .data-table .inline-edit:hover, .data-table .inline-edit:focus { background: #eff6ff; border: 1px solid #93c5fd; }
+        .data-table .inline-select { border: 1px solid transparent; background: transparent; padding: 2px 4px; font-size: 0.75rem; border-radius: 4px; outline: none; cursor: pointer; color: #475569; }
+        .data-table .inline-select:hover, .data-table .inline-select:focus { border-color: #93c5fd; background: #eff6ff; }
+        .data-table .color-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+        .data-table .actions { display: flex; gap: 4px; }
+        .data-table .chk-all { width: 16px; height: 16px; cursor: pointer; }
+
+        /* 工具栏 */
+        .panel-toolbar { display: flex; gap: 10px; margin-bottom: 16px; align-items: center; flex-wrap: wrap; }
+        .panel-toolbar .search-input { width: 180px; padding: 6px 14px; font-size: 0.8rem; }
+        .panel-toolbar select { padding: 6px 12px; border-radius: 20px; border: 1px solid #cbd5e1; font-size: 0.8rem; outline: none; background: white; }
+
+        /* 编辑面板 */
+        .edit-panel {
+            background: white; border: 2px solid #3b82f6; border-radius: 16px; padding: 20px;
+            margin-bottom: 16px; display: none;
+        }
+        .edit-panel.active { display: block; }
+        .edit-panel .form-row { display: flex; gap: 16px; margin-bottom: 12px; flex-wrap: wrap; }
+        .edit-panel .form-group { flex: 1; min-width: 150px; }
+        .edit-panel label { display: block; font-size: 0.75rem; font-weight: 600; color: #475569; margin-bottom: 4px; }
+        .edit-panel input, .edit-panel select, .edit-panel textarea {
+            width: 100%; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 8px;
+            font-size: 0.85rem; outline: none;
+        }
+        .edit-panel input:focus, .edit-panel select:focus, .edit-panel textarea:focus { border-color: #3b82f6; }
+        .edit-panel textarea { resize: vertical; min-height: 60px; }
+
+        /* 分类树 */
+        .tree-list { display: flex; flex-direction: column; gap: 0; }
+        .tree-parent {
+            background: white; border-radius: 12px; border: 1px solid #e2e8f0; margin-bottom: 8px;
+            overflow: hidden;
+        }
+        .tree-parent-header {
+            display: flex; align-items: center; padding: 10px 16px; cursor: pointer;
+            font-weight: 600; font-size: 0.9rem; gap: 8px; background: #f8fafc;
+        }
+        .tree-parent-header:hover { background: #f1f5f9; }
+        .tree-arrow { transition: 0.2s; font-size: 0.7rem; }
+        .tree-parent.open .tree-arrow { transform: rotate(90deg); }
+        .tree-children { display: none; }
+        .tree-parent.open .tree-children { display: block; }
+        .tree-child {
+            display: flex; align-items: center; padding: 8px 16px 8px 42px;
+            font-size: 0.82rem; border-top: 1px solid #f1f5f9; gap: 8px;
+        }
+        .tree-child:hover { background: #f8fafc; }
+
+        /* 快速录入 */
+        .quick-add-layout { display: flex; gap: 24px; flex-wrap: wrap; }
+        .quick-add-left { flex: 1; min-width: 280px; }
+        .quick-add-right { flex: 1; min-width: 280px; }
+        .quick-add-right .rel-row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+
+        /* 关系列表 in editor */
+        .rel-mini-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+        .rel-mini-item { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: #f1f5f9; border-radius: 8px; font-size: 0.78rem; }
+        .rel-mini-item .rel-arrow { color: #94a3b8; }
+        .rel-mini-item .rel-label { color: #3b82f6; font-weight: 500; }
+        .rel-mini-item .rel-type { color: #94a3b8; font-size: 0.7rem; }
+
+        .empty-placeholder { color: #94a3b8; font-style: italic; padding: 40px 20px; text-align: center; font-size: 0.9rem; }
+        .tip-small { font-size: 0.7rem; color: #64748b; margin-top: 8px; }
+
+        /* 图谱 panels 保留 */
+        .category-card { background: #f9fbfe; border-radius: 24px; padding: 14px 18px; margin-bottom: 20px; border: 1px solid #eef2f8; }
+        .category-header { font-size: 1rem; font-weight: 700; color: #2c6e9e; border-left: 4px solid #3b82f6; padding-left: 12px; margin-bottom: 12px; }
+        .relation-items { display: flex; flex-wrap: wrap; gap: 10px; }
+        .relation-bubble { background: white; border-radius: 40px; padding: 4px 14px; font-size: 0.75rem; border: 1px solid #cfdfed; }
+        .company-item { background: white; border-radius: 18px; padding: 8px 12px; margin-bottom: 8px; display: flex; justify-content: space-between; border-left: 3px solid #f59e0b; }
+        .auth-bar { display: flex; gap: 8px; align-items: center; }
+        .auth-user { font-size: 0.8rem; color: #2c7da0; font-weight: 500; }
+        .path-item { background: #f8fafc; border-radius: 16px; padding: 10px; margin-bottom: 8px; border-left: 4px solid #2c7da0; }
+        .path-step { display: inline-block; background: #eef2ff; border-radius: 30px; padding: 2px 10px; margin: 2px; font-size: 0.7rem; }
+        .loading-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255,255,255,0.8); z-index: 2000; display: flex; justify-content: center; align-items: center; font-size: 1.2rem; color: #2c5368; }
+        .form-group label { display: block; margin-bottom: 5px; font-weight: 500; }
+        hr { margin: 12px 0; }
+    </style>
+</head>
+<body>
+<div class="loading-overlay" id="loadingOverlay">🔄 加载数据中...</div>
+<div class="dashboard">
+    <div class="header">
+        <div>
+            <h1>🌐 人物关系脉络系统</h1>
+            <div class="sub">多层级关系探索 | API驱动 | 数据持久化</div>
+        </div>
+        <div class="toolbar">
+            <div class="search-area">
+                <input type="text" id="nodeSearchInput" class="search-input" placeholder="🔍 搜索节点名称" />
+                <button id="searchNodeBtn" class="btn btn-sm">搜索并聚焦</button>
+            </div>
+            <div class="auth-bar">
+                <span id="authStatus" class="auth-user" style="display:none;"></span>
+                <button class="btn btn-auth btn-sm" id="loginBtn">🔐 登录管理</button>
+            </div>
+            <button class="btn" id="openDataBtn">📋 数据管理</button>
+            <button class="btn" id="resetGraphViewBtn">⟳ 重置高亮</button>
+        </div>
+    </div>
+    <div class="main-layout">
+        <div class="graph-container">
+            <div class="graph-title" style="display: flex; justify-content: space-between;">
+                <span>🔍 知识图谱</span>
+                <div class="quick-filter" id="quickFilterBar"></div>
+            </div>
+            <div id="relationGraph"></div>
+            <div class="tip-small">💡 点击节点高亮关系网 | 快选按一级分类筛选 | 数据管理中心可探索多层级关系</div>
+        </div>
+        <div class="detail-panel" id="detailPanel">
+            <div class="detail-header">
+                <span class="detail-name" id="detailName">加载中...</span>
+                <span class="detail-tag" id="detailType">核心</span>
+            </div>
+            <div id="detailContent">👈 点击图谱节点查看详情及关系网</div>
+        </div>
+    </div>
+</div>
+
+<!-- ===== 数据管理中心（侧边栏版） ===== -->
+<div id="dataModal" class="modal">
+    <div class="modal-content data-mgmt">
+        <div class="modal-header">
+            <h2>📂 数据管理中心</h2>
+            <button class="close-modal" id="closeModalBtn">&times;</button>
+        </div>
+        <div class="data-layout">
+            <!-- 左侧导航 -->
+            <div class="data-sidebar" id="dataSidebar">
+                <div class="nav-section">概览</div>
+                <div class="nav-item active" data-panel="dashboard">
+                    📊 仪表盘 <span class="badge" id="navBadgeNodes">-</span>
+                </div>
+                <div class="nav-section">数据管理</div>
+                <div class="nav-item" data-panel="nodes">👤 节点管理</div>
+                <div class="nav-item" data-panel="edges">🔗 关系管理</div>
+                <div class="nav-item" data-panel="categories">🏷️ 分类管理</div>
+                <div class="nav-section">工具箱</div>
+                <div class="nav-item" data-panel="quickAdd">⚡ 快速录入</div>
+                <div class="nav-item" data-panel="pathExplorer">🔍 关系探索</div>
+                <div class="nav-item" data-panel="importExport">📤 导入导出</div>
+                <div class="nav-item" data-panel="recycle">♻️ 回收站 <span class="badge" id="navBadgeRecycle">0</span></div>
+            </div>
+            <!-- 右侧内容 -->
+            <div class="data-main" id="dataMain">
+                <!-- 仪表盘 -->
+                <div id="panelDashboard" class="panel active"></div>
+                <!-- 节点管理 -->
+                <div id="panelNodes" class="panel"></div>
+                <!-- 关系管理 -->
+                <div id="panelEdges" class="panel"></div>
+                <!-- 分类管理 -->
+                <div id="panelCategories" class="panel"></div>
+                <!-- 快速录入 -->
+                <div id="panelQuickAdd" class="panel"></div>
+                <!-- 关系探索 -->
+                <div id="panelPathExplorer" class="panel"></div>
+                <!-- 导入导出 -->
+                <div id="panelImportExport" class="panel"></div>
+                <!-- 回收站 -->
+                <div id="panelRecycle" class="panel"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- 登录模态框 -->
+<div id="loginModal" class="modal">
+    <div class="modal-content" style="max-width: 420px;">
+        <div class="modal-header"><h2>🔐 管理员登录</h2><button class="close-modal" id="closeLoginBtn">&times;</button></div>
+        <div class="form-group"><label>用户名</label><input type="text" id="loginUsername" value="admin" /></div>
+        <div class="form-group"><label>密码</label><input type="password" id="loginPassword" value="admin123" /></div>
+        <div id="loginError" style="color:red;font-size:0.8rem;margin-bottom:10px;display:none;"></div>
+        <button class="btn btn-primary" id="doLoginBtn" style="width:100%;padding:10px;">登录</button>
+    </div>
+</div>
+
+<script>
+// ==================== API 层 ====================
+const API_BASE = 'http://127.0.0.1:8899/api';
+let authToken = null;
+
+function apiHeaders() {
+    const h = { 'Content-Type': 'application/json' };
+    if (authToken) h['Authorization'] = 'Bearer ' + authToken;
+    return h;
+}
+
+async function api(method, path, body) {
+    const url = API_BASE + path;
+    const opts = { method, headers: apiHeaders() };
+    if (body && (method === 'POST' || method === 'PUT')) {
+        opts.body = JSON.stringify(body);
+    }
+    const res = await fetch(url, opts);
+    const json = await res.json();
+    if (json.code === 1) throw new Error(json.message || '请求失败');
+    return json;
+}
+
+async function loginAPI(username, password) {
+    const url = API_BASE + '/auth/login';
+    const res = await fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password })
+    });
+    const json = await res.json();
+    if (json.code === 1) throw new Error(json.message);
+    authToken = json.data.token;
+    localStorage.setItem('rm_auth_token', authToken);
+    localStorage.setItem('rm_username', json.data.username);
+    return json.data;
+}
+
+function logoutAPI() {
+    authToken = null;
+    localStorage.removeItem('rm_auth_token');
+    localStorage.removeItem('rm_username');
+}
+authToken = localStorage.getItem('rm_auth_token') || null;
+
+// ==================== 数据层 ====================
+let categories = [];
+let allApiCategories = [];
+let nodes = [];
+let edges = [];
+
+// 关系管理视图状态
+let edgesViewMode = 'tree';
+let edgesFlatPage = 1;
+const EDGES_PAGE_SIZE = 20;
+
+function buildCategories(rawCategories) {
+    allApiCategories = rawCategories;
+    const parents = {};
+    rawCategories.filter(c => Number(c.parent_id) === 0).forEach(c => { parents[c.id] = c; });
+    return rawCategories
+        .filter(c => Number(c.parent_id) > 0)
+        .map(c => ({
+            id: Number(c.id),
+            primaryName: parents[c.parent_id] ? parents[c.parent_id].name : c.name,
+            secondaryName: c.name,
+            color: c.color
+        }));
+}
+
+async function loadDataFromAPI() {
+    const [catRes, nodeRes, edgeRes] = await Promise.all([
+        api('GET', '/categories'),
+        api('GET', '/nodes?page_size=999'),
+        api('GET', '/edges'),
+    ]);
+    categories = buildCategories(catRes.data || []);
+    nodes = (nodeRes.data && nodeRes.data.list ? nodeRes.data.list : []).map(n => ({
+        id: Number(n.id), name: n.name, categoryId: Number(n.category_id),
+        detail: n.note || '', deleted: !!Number(n.is_deleted)
+    }));
+    const edgeData = edgeRes.data;
+    const edgeList = Array.isArray(edgeData) ? edgeData : (edgeData && edgeData.list ? edgeData.list : []);
+    edges = (edgeList || []).map(e => ({
+        id: Number(e.id), source: Number(e.source_id), target: Number(e.target_id),
+        label: e.label, type: e.relation_type || 'default', deleted: !!Number(e.is_deleted)
+    }));
+}
+
+// ==================== 便捷函数 ====================
+function getCategoryById(catId) { return categories.find(c => c.id === Number(catId)); }
+function getNodeColor(node) { const cat = getCategoryById(node.categoryId); return cat ? cat.color : '#a0a0a0'; }
+function getActiveNodes() { return nodes.filter(n => !n.deleted); }
+function getActiveEdges() { return edges.filter(e => !e.deleted); }
+function getNodeIdByName(name) { const n = nodes.find(n => n.name === name && !n.deleted); return n ? n.id : null; }
+function getNodeById(id) { return nodes.find(n => n.id === Number(id)); }
+function getEdgeById(id) { return edges.find(e => e.id === Number(id)); }
+
+// 关系类型中文化
+const TYPE_LABELS = { family:'家人', friend:'朋友', colleague:'同事', company_relation:'公司', social_platform:'社交', business:'业务', default:'其他' };
+const TYPE_OPTS_HTML = '<option value="family">家人</option><option value="friend">朋友</option><option value="colleague">同事</option><option value="company_relation">公司</option><option value="social_platform">社交</option><option value="business">业务</option><option value="default">其他</option>';
+function typeLabel(type) { return TYPE_LABELS[type] || type; }
+
+// 根据节点分类自动推荐关系类型
+function suggestTypeByCategory(catId) {
+    const cat = allApiCategories.find(c => Number(c.id) === Number(catId));
+    if (!cat) return 'default';
+    const name = cat.name;
+    if (/家人|亲属|亲戚|家庭/.test(name)) return 'family';
+    if (/朋友/.test(name)) return 'friend';
+    if (/同学|校友/.test(name)) return 'friend';
+    if (/同事/.test(name)) return 'colleague';
+    if (/公司|企业|机构/.test(name)) return 'company_relation';
+    if (/社交|平台|媒体/.test(name)) return 'social_platform';
+    if (/客户|合作|伙伴|榜样/.test(name)) return 'business';
+    return 'default';
+}
+
+// BFS 构建以"我"为中心的层级树
+function buildTreeFromRoot(rootId) {
+    const activeNodes = getActiveNodes();
+    const activeEdges = getActiveEdges();
+    const nodeMap = {}; activeNodes.forEach(n => nodeMap[n.id] = n);
+    const adj = new Map(); activeNodes.forEach(n => adj.set(n.id, []));
+    activeEdges.forEach(e => {
+        if (adj.has(e.source)) adj.get(e.source).push({ nodeId: e.target, edge: e, dir: 'out' });
+        if (adj.has(e.target)) adj.get(e.target).push({ nodeId: e.source, edge: e, dir: 'in' });
+    });
+    const visited = new Set(), rows = [];
+    const rootNode = nodeMap[rootId];
+    if (!rootNode) return { tree: [], visitedIds: new Set() };
+    rows.push({ level:0, sourceId:rootId, sourceName:rootNode.name, edgeId:null, label:'本人', targetId:null, targetName:'-', type:'', dir:null });
+    visited.add(rootId);
+    let queue = [rootId], level = 1;
+    while (queue.length > 0) {
+        const nextQ = [];
+        for (const nid of queue) {
+            for (const nb of (adj.get(nid)||[])) {
+                if (!visited.has(nb.nodeId)) {
+                    visited.add(nb.nodeId);
+                    rows.push({ level, sourceId:nid, sourceName:nodeMap[nid]?.name||'', edgeId:nb.edge.id, label:nb.edge.label||'关联', targetId:nb.nodeId, targetName:nodeMap[nb.nodeId]?.name||'', type:nb.edge.type||'default', dir:nb.dir });
+                    nextQ.push(nb.nodeId);
+                }
+            }
+        }
+        queue = nextQ; level++;
+    }
+    return { tree: rows, visitedIds: visited };
+}
+
+function buildTreeFromMe() {
+    const me = getActiveNodes().find(n => n.name === '我');
+    if (!me) { const first = getActiveNodes()[0]; return first ? buildTreeFromRoot(first.id) : { tree:[], visitedIds:new Set() }; }
+    return buildTreeFromRoot(me.id);
+}
+
+// ==================== API 写操作 ====================
+async function addNodeAPI(name, categoryId, detail) {
+    if (!authToken) throw new Error('请先登录');
+    return (await api('POST', '/nodes', { name, category_id: categoryId, note: detail || '' })).data;
+}
+async function updateNodeAPI(id, data) {
+    if (!authToken) throw new Error('请先登录');
+    const body = {};
+    if (data.name !== undefined) body.name = data.name;
+    if (data.category_id !== undefined) body.category_id = data.category_id;
+    if (data.note !== undefined) body.note = data.note;
+    return await api('PUT', '/nodes/' + id, body);
+}
+async function deleteNodeAPI(id) { if (!authToken) throw new Error('请先登录'); return await api('DELETE', '/nodes/' + id); }
+async function restoreNodeAPI(id) { if (!authToken) throw new Error('请先登录'); return await api('POST', '/nodes/' + id + '/restore'); }
+async function forceDeleteNodeAPI(id) { if (!authToken) throw new Error('请先登录'); return await api('DELETE', '/nodes/' + id + '/force'); }
+async function addEdgeAPI(sourceId, targetId, label, type) {
+    if (!authToken) throw new Error('请先登录');
+    return (await api('POST', '/edges', {
+        source_id: Number(sourceId), target_id: Number(targetId),
+        label: label || '关联', relation_type: type || 'friend'
+    })).data;
+}
+async function updateEdgeAPI(id, data) { if (!authToken) throw new Error('请先登录'); return await api('PUT', '/edges/' + id, data); }
+async function deleteEdgeAPI(id) { if (!authToken) throw new Error('请先登录'); return await api('DELETE', '/edges/' + id); }
+async function addCategoryAPI(name, parentId, color) {
+    if (!authToken) throw new Error('请先登录');
+    return (await api('POST', '/categories', { name, parent_id: parentId || 0, color })).data;
+}
+async function updateCategoryAPI(id, data) { if (!authToken) throw new Error('请先登录'); return await api('PUT', '/categories/' + id, data); }
+async function deleteCategoryAPI(id) { if (!authToken) throw new Error('请先登录'); return await api('DELETE', '/categories/' + id); }
+
+// ==================== 图谱渲染 ====================
+let currentChart = null, currentHighlight = null, currentPrimaryFilter = null;
+
+function buildAdj() {
+    const adj = new Map();
+    getActiveNodes().forEach(n => adj.set(n.id, []));
+    getActiveEdges().forEach(e => {
+        if (!adj.has(e.source)) adj.set(e.source, []);
+        if (!adj.has(e.target)) adj.set(e.target, []);
+        adj.get(e.source).push({ target: e.target, label: e.label, type: e.type });
+        adj.get(e.target).push({ target: e.source, label: e.label, type: e.type });
+    });
+    return adj;
+}
+
+function getRelatedSet(nodeId, adj) {
+    const set = new Set([nodeId]);
+    (adj.get(nodeId) || []).forEach(n => set.add(n.target));
+    return set;
+}
+
+function renderGraphWithHighlight(highlightNodeId, filterPrimary = null) {
+    let activeNodes = getActiveNodes();
+    if (filterPrimary) {
+        activeNodes = activeNodes.filter(node => {
+            const cat = getCategoryById(node.categoryId);
+            return cat && cat.primaryName === filterPrimary;
+        });
+    }
+    const activeEdges = getActiveEdges().filter(edge =>
+        activeNodes.some(n => n.id === edge.source) && activeNodes.some(n => n.id === edge.target)
+    );
+    const adj = buildAdj();
+    let relatedSet = new Set();
+    if (highlightNodeId && activeNodes.some(n => n.id === highlightNodeId)) {
+        relatedSet = getRelatedSet(highlightNodeId, adj);
+    } else { activeNodes.forEach(n => relatedSet.add(n.id)); }
+    const styledNodes = activeNodes.map(node => ({
+        id: String(node.id), name: node.name, category: 0, symbolSize: 32,
+        itemStyle: { color: relatedSet.has(node.id) ? getNodeColor(node) : '#d1d9e6', opacity: relatedSet.has(node.id) ? 1 : 0.4 },
+        label: { show: true, fontSize: 10 }
+    }));
+    const styledLinks = activeEdges.map(edge => ({
+        source: String(edge.source), target: String(edge.target),
+        label: { show: true, formatter: edge.label, fontSize: 8, color: relatedSet.has(edge.source) && relatedSet.has(edge.target) ? '#2c5368' : '#cbd5e1' },
+        lineStyle: { color: relatedSet.has(edge.source) && relatedSet.has(edge.target) ? '#6f8faa' : '#d4dfe9', width: relatedSet.has(edge.source) && relatedSet.has(edge.target) ? 2 : 0.8 }
+    }));
+    currentChart.setOption({
+        series: [{
+            type: 'graph', layout: 'force', force: { repulsion: 500, edgeLength: 130 },
+            roam: true, draggable: true, data: styledNodes, links: styledLinks,
+            label: { show: true, position: 'bottom' }, edgeSymbol: ['none', 'arrow'], lineStyle: { curveness: 0.2 }
+        }]
+    }, true);
+}
+
+function renderDetailPanel(nodeId, nodeName, nodeDetail, nodeCategoryId) {
+    const adj = buildAdj();
+    const neighbors = adj.get(nodeId) || [];
+    const family = [], friendClassmate = [], company = [], platform = [];
+    neighbors.forEach(rel => {
+        const targetNode = getActiveNodes().find(n => n.id === rel.target);
+        if (!targetNode) return;
+        const item = { name: targetNode.name, relation: rel.label };
+        if (rel.type === 'family') family.push(item);
+        else if (rel.type === 'company_relation') company.push(item);
+        else if (rel.type === 'social_platform') platform.push(item);
+        else friendClassmate.push(item);
+    });
+    const cat = getCategoryById(nodeCategoryId);
+    const hierarchy = cat ? cat.primaryName + ' → ' + cat.secondaryName : '未分类';
+    const detailHtml = nodeDetail ? '<div class="category-card"><div class="category-header">📝 节点详情</div><div>' + escapeHtml(nodeDetail) + '</div></div>' : '';
+    document.getElementById('detailContent').innerHTML =
+        '<div class="category-card"><div class="category-header">📌 层级归属</div><div>' + hierarchy + '</div></div>' + detailHtml +
+        '<div class="category-card"><div class="category-header">👥 同事·朋友·同学</div><div class="relation-items">' + (friendClassmate.map(f => '<span class="relation-bubble">' + f.name + ' · ' + f.relation + '</span>').join('') || '<div class="empty-placeholder">暂无</div>') + '</div></div>' +
+        '<div class="category-card"><div class="category-header">🏠 家庭关系</div><div class="relation-items">' + (family.map(f => '<span class="relation-bubble">' + f.name + ' · ' + f.relation + '</span>').join('') || '<div class="empty-placeholder">暂无</div>') + '</div></div>' +
+        '<div class="category-card"><div class="category-header">🏢 公司关系</div><div class="company-list">' + (company.map(c => '<div class="company-item"><span>' + c.name + '</span><span class="relation-badge">' + c.relation + '</span></div>').join('') || '<div class="empty-placeholder">暂无</div>') + '</div></div>' +
+        '<div class="category-card"><div class="category-header">📱 平台账号</div><div class="relation-items">' + (platform.map(p => '<span class="relation-bubble">' + p.name + ' · ' + p.relation + '</span>').join('') || '<div class="empty-placeholder">暂无</div>') + '</div></div>';
+    document.getElementById('detailName').innerHTML = nodeName;
+    document.getElementById('detailType').innerText = cat ? cat.secondaryName : '节点';
+}
+
+function focusOnNode(nodeId) {
+    const node = getActiveNodes().find(n => n.id === nodeId);
+    if (!node) return;
+    currentHighlight = nodeId;
+    renderGraphWithHighlight(nodeId, currentPrimaryFilter);
+    renderDetailPanel(nodeId, node.name, node.detail, node.categoryId);
+}
+
+function renderQuickFilterBar() {
+    const primaryNames = [...new Set(categories.map(c => c.primaryName))];
+    const container = document.getElementById('quickFilterBar');
+    container.innerHTML = '<span class="filter-chip ' + (!currentPrimaryFilter ? 'active' : '') + '" data-filter="">全部</span>' +
+        primaryNames.map(p => '<span class="filter-chip ' + (currentPrimaryFilter === p ? 'active' : '') + '" data-filter="' + p + '">' + p + '</span>').join('');
+    document.querySelectorAll('.filter-chip').forEach(chip => {
+        chip.addEventListener('click', () => {
+            currentPrimaryFilter = chip.dataset.filter || null;
+            renderQuickFilterBar();
+            if (currentHighlight) {
+                const nodeExists = getActiveNodes().some(n => n.id === currentHighlight &&
+                    (!currentPrimaryFilter || (getCategoryById(n.categoryId) || {}).primaryName === currentPrimaryFilter));
+                if (!nodeExists) currentHighlight = null;
+            }
+            renderGraphWithHighlight(currentHighlight, currentPrimaryFilter);
+            if (currentHighlight) {
+                const node = getActiveNodes().find(n => n.id === currentHighlight);
+                if (node) renderDetailPanel(currentHighlight, node.name, node.detail, node.categoryId);
+            } else {
+                const me = getActiveNodes().find(n => n.name === '我');
+                if (me) renderDetailPanel(me.id, me.name, me.detail, me.categoryId);
+            }
+        });
+    });
+}
+
+// ==================== 数据管理中心 ====================
+let currentPanel = 'dashboard';
+
+function getNodeEdgeCount(nodeId) {
+    return getActiveEdges().filter(e => e.source === nodeId || e.target === nodeId).length;
+}
+
+// ===== 仪表盘 =====
+function renderDashboard() {
+    const activeNodes = getActiveNodes();
+    const activeEdges = getActiveEdges();
+    const deletedCount = nodes.filter(n => n.deleted).length;
+    document.getElementById('panelDashboard').innerHTML = `
+        <div class="stats-row">
+            <div class="stat-card">
+                <div class="stat-icon blue">👤</div>
+                <div class="stat-info"><div class="stat-num">${activeNodes.length}</div><div class="stat-label">活跃节点</div></div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon green">🔗</div>
+                <div class="stat-info"><div class="stat-num">${activeEdges.length}</div><div class="stat-label">活跃关系</div></div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon orange">🏷️</div>
+                <div class="stat-info"><div class="stat-num">${categories.length}</div><div class="stat-label">二级分类</div></div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon red">🗑️</div>
+                <div class="stat-info"><div class="stat-num">${deletedCount}</div><div class="stat-label">回收站</div></div>
+            </div>
+        </div>
+        <h3 style="margin-bottom:12px;color:#1e293b;">🕐 最近添加的节点</h3>
+        <table class="data-table">
+            <thead><tr><th>名称</th><th>分类</th><th>关联数</th><th>详情</th></tr></thead>
+            <tbody>
+                ${activeNodes.slice(-8).reverse().map(n => {
+                    const cat = getCategoryById(n.categoryId);
+                    return `<tr>
+                        <td><span class="clickable" onclick="focusOnNode(${n.id});document.getElementById('dataModal').style.display='none';">${escapeHtml(n.name)}</span></td>
+                        <td>${cat ? cat.primaryName+' → '+cat.secondaryName : '-'}</td>
+                        <td>${getNodeEdgeCount(n.id)}</td>
+                        <td>${escapeHtml((n.detail||'').substring(0,40))}</td>
+                    </tr>`;
+                }).join('') || '<tr><td colspan="4" class="empty-placeholder">暂无节点</td></tr>'}
+            </tbody>
+        </table>
+        <div class="panel-toolbar" style="margin-top:16px;">
+            <button class="btn btn-primary btn-sm" onclick="switchPanel('nodes')">👤 管理节点</button>
+            <button class="btn btn-primary btn-sm" onclick="switchPanel('edges')">🔗 管理关系</button>
+            <button class="btn btn-primary btn-sm" onclick="switchPanel('quickAdd')">⚡ 快速录入</button>
+        </div>`;
+    updateNavBadges();
+}
+
+// ===== 节点管理 =====
+let nodeSearch = '', nodeCatFilter = 0;
+
+function renderNodesPanel() {
+    let filtered = getActiveNodes();
+    if (nodeSearch) filtered = filtered.filter(n => n.name.includes(nodeSearch));
+    if (nodeCatFilter) filtered = filtered.filter(n => n.categoryId === nodeCatFilter);
+    const catOpts = '<option value="0">全部分类</option>' + categories.map(c => '<option value="'+c.id+'">'+c.primaryName+' → '+c.secondaryName+'</option>').join('');
+    document.getElementById('panelNodes').innerHTML = `
+        <div class="edit-panel" id="nodeEditPanel">
+            <h4 style="margin-bottom:12px;">✏️ <span id="nodeEditTitle">编辑节点</span></h4>
+            <div class="form-row">
+                <div class="form-group"><label>节点名称 *</label><input type="text" id="editNodeName" /></div>
+                <div class="form-group"><label>所属分类</label><select id="editNodeCat">${categories.map(c => '<option value="'+c.id+'">'+c.primaryName+' → '+c.secondaryName+'</option>').join('')}</select></div>
+            </div>
+            <div class="form-group"><label>节点详情</label><textarea id="editNodeDetail" rows="2"></textarea></div>
+            <div id="editNodeRelations"></div>
+            <div class="panel-toolbar">
+                <button class="btn btn-primary btn-sm" id="saveNodeEditBtn">💾 保存</button>
+                <button class="btn btn-sm" id="cancelNodeEditBtn">取消</button>
+                <button class="btn btn-sm" id="addRelInEditBtn">+ 添加关系</button>
+            </div>
+        </div>
+        <div class="panel-toolbar">
+            <input type="text" class="search-input" id="nodeTableSearch" value="${escapeHtml(nodeSearch)}" placeholder="搜索节点名称..." />
+            <select id="nodeTableCatFilter">${catOpts}</select>
+            <button class="btn btn-primary btn-sm" id="addNodeFormBtn">+ 添加节点</button>
+            <button class="btn btn-danger btn-sm" id="batchDelNodesBtn">🗑 批量删除</button>
+            <button class="btn btn-sm" id="refreshNodesPanelBtn">⟳ 刷新</button>
+        </div>
+        <table class="data-table" id="nodesDataTable">
+            <thead><tr>
+                <th style="width:32px;"><input type="checkbox" class="chk-all" id="nodeChkAll" /></th>
+                <th>名称</th><th>分类</th><th>详情</th><th>关联</th><th style="width:120px;">操作</th>
+            </tr></thead>
+            <tbody>
+                ${filtered.map(n => {
+                    const cat = getCategoryById(n.categoryId);
+                    const edgeCnt = getNodeEdgeCount(n.id);
+                    return `<tr>
+                        <td><input type="checkbox" class="node-chk" data-id="${n.id}" /></td>
+                        <td><span class="clickable" onclick="openNodeEditor(${n.id})">${escapeHtml(n.name)}</span></td>
+                        <td>${cat ? cat.primaryName+' → '+cat.secondaryName : '-'}</td>
+                        <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml((n.detail||'').substring(0,40))}</td>
+                        <td>${edgeCnt}</td>
+                        <td><div class="actions">
+                            <button class="btn btn-xs" onclick="openNodeEditor(${n.id})">✏️</button>
+                            <button class="btn btn-xs btn-danger" onclick="quickDeleteNode(${n.id})">🗑</button>
+                        </div></td>
+                    </tr>`;
+                }).join('') || '<tr><td colspan="6" class="empty-placeholder">暂无节点数据</td></tr>'}
+            </tbody>
+        </table>
+        <div class="tip-small">点击节点名称可编辑，修改分类、详情后点击💾保存</div>`;
+    // 事件绑定
+    document.getElementById('nodeTableSearch').addEventListener('input', debounce(e => { nodeSearch = e.target.value; renderNodesPanel(); }, 300));
+    document.getElementById('nodeTableCatFilter').addEventListener('change', e => { nodeCatFilter = Number(e.target.value); renderNodesPanel(); });
+    document.getElementById('addNodeFormBtn').onclick = openAddNodeForm;
+    document.getElementById('batchDelNodesBtn').onclick = batchDeleteNodes;
+    document.getElementById('refreshNodesPanelBtn').onclick = () => refreshDataPanel('nodes');
+    document.getElementById('nodeChkAll').onchange = function() {
+        document.querySelectorAll('.node-chk').forEach(cb => cb.checked = this.checked);
+    };
+    document.getElementById('saveNodeEditBtn').onclick = saveNodeEdit;
+    document.getElementById('cancelNodeEditBtn').onclick = closeNodeEditor;
+    document.getElementById('addRelInEditBtn').onclick = () => { if (currentEditNodeId) addRelationRow(currentEditNodeId); };
+    if (nodeCatFilter) document.getElementById('nodeTableCatFilter').value = nodeCatFilter;
+}
+
+let currentEditNodeId = null;
+
+function openNodeEditor(nodeId) {
+    const node = getNodeById(nodeId);
+    if (!node) return;
+    currentEditNodeId = nodeId;
+    document.getElementById('nodeEditTitle').textContent = '编辑: ' + node.name;
+    document.getElementById('editNodeName').value = node.name;
+    document.getElementById('editNodeCat').value = node.categoryId;
+    document.getElementById('editNodeDetail').value = node.detail || '';
+    renderNodeRelationsInEditor(nodeId);
+    document.getElementById('nodeEditPanel').classList.add('active');
+    document.getElementById('nodeEditPanel').scrollIntoView({ behavior: 'smooth' });
+}
+
+function openAddNodeForm() {
+    currentEditNodeId = 0;
+    document.getElementById('nodeEditTitle').textContent = '添加新节点';
+    document.getElementById('editNodeName').value = '';
+    document.getElementById('editNodeCat').value = categories[0]?.id || '';
+    document.getElementById('editNodeDetail').value = '';
+    document.getElementById('editNodeRelations').innerHTML = '';
+    document.getElementById('nodeEditPanel').classList.add('active');
+    document.getElementById('nodeEditPanel').scrollIntoView({ behavior: 'smooth' });
+}
+
+function closeNodeEditor() { document.getElementById('nodeEditPanel').classList.remove('active'); currentEditNodeId = null; }
+
+function renderNodeRelationsInEditor(nodeId) {
+    const nodeEdges = getActiveEdges().filter(e => e.source === nodeId || e.target === nodeId);
+    let html = '<div class="rel-mini-list">';
+    nodeEdges.forEach(e => {
+        const otherId = e.source === nodeId ? e.target : e.source;
+        const otherNode = getNodeById(otherId);
+        const dir = e.source === nodeId ? '→' : '←';
+        html += `<div class="rel-mini-item">
+            <span>${dir}</span>
+            <span>${otherNode ? escapeHtml(otherNode.name) : otherId}</span>
+            <span class="rel-label">${escapeHtml(e.label)}</span>
+            <span class="rel-type">[${e.type}]</span>
+            <button class="btn btn-xs btn-danger" onclick="deleteEdgeFromEditor(${e.id})" style="margin-left:auto;">✕</button>
+        </div>`;
+    });
+    html += '</div>';
+    document.getElementById('editNodeRelations').innerHTML = html || '<div class="tip-small">暂无关联关系</div>';
+}
+
+async function deleteEdgeFromEditor(edgeId) {
+    if (!confirm('删除此关系？')) return;
+    try { await withAuth(() => deleteEdgeAPI(edgeId)); await refreshDataPanel('nodes'); } catch(e) { alert('失败: '+e.message); }
+}
+
+function addRelationRow(nodeId) {
+    const relsDiv = document.getElementById('editNodeRelations');
+    const otherNodes = getActiveNodes().filter(n => n.id !== nodeId);
+    const row = document.createElement('div');
+    row.className = 'rel-mini-item';
+    row.style.cssText = 'gap:6px;';
+    row.innerHTML = `
+        <select class="rel-target-sel" style="flex:1;padding:4px;border-radius:6px;border:1px solid #cbd5e1;font-size:0.78rem;">
+            <option value="">选择目标节点</option>
+            ${otherNodes.map(n => `<option value="${n.id}">${escapeHtml(n.name)}</option>`).join('')}
+        </select>
+        <input class="rel-label-inp" placeholder="标签" style="width:70px;padding:4px;border-radius:6px;border:1px solid #cbd5e1;font-size:0.78rem;" value="关联" />
+        <select class="rel-type-sel" style="padding:4px;border-radius:6px;border:1px solid #cbd5e1;font-size:0.75rem;">
+            <option value="friend">friend</option><option value="family">family</option>
+            <option value="colleague">colleague</option><option value="company_relation">company</option>
+            <option value="social_platform">social</option>
+        </select>
+        <button class="btn btn-xs btn-primary" id="saveRelRowBtn">✓</button>
+    `;
+    relsDiv.appendChild(row);
+    row.querySelector('#saveRelRowBtn').onclick = async () => {
+        const targetId = Number(row.querySelector('.rel-target-sel').value);
+        const label = row.querySelector('.rel-label-inp').value || '关联';
+        const type = row.querySelector('.rel-type-sel').value;
+        if (!targetId) { alert('请选择目标节点'); return; }
+        try {
+            await withAuth(() => addEdgeAPI(nodeId, targetId, label, type));
+            await refreshDataPanel('nodes');
+        } catch(e) { alert('失败: '+e.message); }
+    };
+}
+
+async function saveNodeEdit() {
+    const name = document.getElementById('editNodeName').value.trim();
+    if (!name) { alert('名称不能为空'); return; }
+    const catId = Number(document.getElementById('editNodeCat').value);
+    const detail = document.getElementById('editNodeDetail').value;
+    try {
+        if (currentEditNodeId) {
+            await withAuth(() => updateNodeAPI(currentEditNodeId, { name, category_id: catId, note: detail }));
+        } else {
+            await withAuth(() => addNodeAPI(name, catId, detail));
+        }
+        closeNodeEditor();
+        await refreshDataPanel('nodes');
+    } catch(e) { alert('保存失败: '+e.message); }
+}
+
+async function quickDeleteNode(nodeId) {
+    if (!confirm('将此节点移入回收站？')) return;
+    try { await withAuth(() => deleteNodeAPI(nodeId)); await refreshDataPanel('nodes'); } catch(e) { alert('失败: '+e.message); }
+}
+
+async function batchDeleteNodes() {
+    const checked = [...document.querySelectorAll('.node-chk:checked')].map(cb => Number(cb.dataset.id));
+    if (!checked.length) return;
+    if (!confirm(`确认将 ${checked.length} 个节点移入回收站？`)) return;
+    try { for (const id of checked) await withAuth(() => deleteNodeAPI(id)); await refreshDataPanel('nodes'); } catch(e) { alert('失败: '+e.message); }
+}
+
+// ===== 关系管理 =====
+function renderEdgesPanel() {
+    const { tree: treeRows } = buildTreeFromMe();
+    const activeEdges = getActiveEdges();
+    const flatTotal = activeEdges.length;
+    const flatPages = Math.ceil(flatTotal / EDGES_PAGE_SIZE);
+    if (edgesFlatPage > flatPages) edgesFlatPage = Math.max(1, flatPages);
+    const flatStart = (edgesFlatPage - 1) * EDGES_PAGE_SIZE;
+    const flatRows = activeEdges.slice(flatStart, flatStart + EDGES_PAGE_SIZE);
+    const activeNodes = getActiveNodes();
+
+    function edgeRowHTML(e, idx) {
+        const src = getNodeById(e.source), tgt = getNodeById(e.target);
+        const selType = tgt ? suggestTypeByCategory((tgt).categoryId) : e.type;
+        const typeOpts = TYPE_OPTS_HTML.replace(`value="${e.type}"`,`value="${e.type}" selected`);
+        return `<tr>
+            <td style="color:#94a3b8;">${flatStart+idx+1}</td>
+            <td><span class="clickable" onclick="focusOnNode(${e.source});document.getElementById('dataModal').style.display='none';">${src?escapeHtml(src.name):e.source}</span></td>
+            <td><input class="inline-edit" value="${escapeHtml(e.label)}" data-id="${e.id}" data-field="label" /></td>
+            <td><span class="clickable" onclick="focusOnNode(${e.target});document.getElementById('dataModal').style.display='none';">${tgt?escapeHtml(tgt.name):e.target}</span></td>
+            <td><select class="inline-select" data-id="${e.id}" data-field="type">${typeOpts}</select></td>
+            <td><div class="actions"><button class="btn btn-xs" onclick="editEdgeInlineForm(${e.id})">✏️</button><button class="btn btn-xs btn-danger" onclick="quickDeleteEdge(${e.id})">🗑</button></div></td>
+        </tr>`;
+    }
+
+    function treeRowHTML(row, idx) {
+        const indent = row.level > 0 ? '<span style="color:#cbd5e1;margin-left:'+(row.level-1)*20+'px;">' + '└─ '.repeat(Math.min(row.level,1)) + (row.level>1?'├─ '.repeat(row.level-2)+'': '') + '</span>' : '';
+        const lvlBadge = row.level === 0 ? '' : `<span style="background:#e2e8f0;color:#64748b;padding:1px 6px;border-radius:10px;font-size:0.65rem;">L${row.level}</span>`;
+        const hasTgt = row.targetId !== null;
+        const bg = row.level === 0 ? 'background:#eff6ff;font-weight:600;' : (row.level%2===0?'background:#fafbfc;':'');
+        return `<tr style="${bg}">
+            <td style="color:#94a3b8;">${idx}</td>
+            <td>${lvlBadge}</td>
+            <td>${indent}<span class="clickable" onclick="focusOnNode(${row.sourceId});document.getElementById('dataModal').style.display='none';">${escapeHtml(row.sourceName)}</span></td>
+            <td style="color:#3b82f6;font-weight:500;">${escapeHtml(row.label)}</td>
+            <td>${hasTgt?`<span class="clickable" onclick="focusOnNode(${row.targetId});document.getElementById('dataModal').style.display='none';">${escapeHtml(row.targetName)}</span>`:'-'}</td>
+            <td>${hasTgt?typeLabel(row.type):'-'}</td>
+            <td><div class="actions">${hasTgt?`<button class="btn btn-xs" onclick="editEdgeInlineForm(${row.edgeId})">✏️</button><button class="btn btn-xs btn-danger" onclick="quickDeleteEdge(${row.edgeId})">🗑</button>`:''}</div></td>
+        </tr>`;
+    }
+
+    // 分页控件
+    let pagHTML = '';
+    if (edgesViewMode === 'flat' && flatPages > 1) {
+        let btns = '';
+        for (let p=Math.max(1,edgesFlatPage-3); p<=Math.min(flatPages,edgesFlatPage+3); p++) {
+            btns += `<button class="btn btn-xs ${p===edgesFlatPage?'btn-primary':''}" onclick="edgesFlatPage=${p};renderEdgesPanel();">${p}</button>`;
+        }
+        pagHTML = `<div style="display:flex;gap:4px;align-items:center;margin-top:12px;flex-wrap:wrap;">
+            <button class="btn btn-xs" onclick="edgesFlatPage=1;renderEdgesPanel();" ${edgesFlatPage===1?'disabled':''}>«</button>
+            ${btns}
+            <button class="btn btn-xs" onclick="edgesFlatPage=${flatPages};renderEdgesPanel();" ${edgesFlatPage===flatPages?'disabled':''}>»</button>
+            <span style="font-size:0.75rem;color:#64748b;margin-left:8px;">共 ${flatTotal} 条</span>
+        </div>`;
+    }
+
+    // 快速添加区域
+    const nodeOpts = activeNodes.map(n => `<option value="${n.id}">${escapeHtml(n.name)}</option>`).join('');
+    const me = activeNodes.find(n => n.name==='我');
+
+    document.getElementById('panelEdges').innerHTML = `
+        <div class="panel-toolbar">
+            <button class="btn btn-sm ${edgesViewMode==='tree'?'btn-primary':''}" onclick="edgesViewMode='tree';renderEdgesPanel();">🌲 树形视图</button>
+            <button class="btn btn-sm ${edgesViewMode==='flat'?'btn-primary':''}" onclick="edgesFlatPage=1;edgesViewMode='flat';renderEdgesPanel();">📋 平铺视图</button>
+            <input type="text" class="search-input" id="edgeTableSearch" placeholder="搜索节点名称..." style="width:140px;" />
+            <button class="btn btn-primary btn-sm" id="addEdgeQuickBtn">+ 快速添加</button>
+            <button class="btn btn-sm" id="refreshEdgesPanelBtn">⟳ 刷新</button>
+            <span style="font-size:0.75rem;color:#64748b;">${edgesViewMode==='tree'?treeRows.length+' 行（'+flatTotal+' 条关系）':'共 '+flatTotal+' 条'}</span>
+        </div>
+        <div id="edgeQuickAddBar" style="display:none;background:#f1f5f9;border-radius:12px;padding:12px;margin-bottom:12px;">
+            <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;">
+                <div><label style="font-size:0.7rem;display:block;">上级节点</label><select id="eqSrc" style="padding:6px;border-radius:8px;border:1px solid #cbd5e1;">${nodeOpts}</select></div>
+                <div style="font-size:1.2rem;padding-top:12px;">→</div>
+                <div><label style="font-size:0.7rem;display:block;">关系标签</label><input id="eqLabel" value="关联" style="padding:6px;border-radius:8px;border:1px solid #cbd5e1;width:80px;" /></div>
+                <div><label style="font-size:0.7rem;display:block;">目标节点</label><select id="eqTgt" style="padding:6px;border-radius:8px;border:1px solid #cbd5e1;">${nodeOpts}</select></div>
+                <div><label style="font-size:0.7rem;display:block;">关系类型</label><select id="eqType" style="padding:6px;border-radius:8px;border:1px solid #cbd5e1;">${TYPE_OPTS_HTML}</select></div>
+                <button class="btn btn-primary btn-sm" id="eqSaveBtn">✓ 添加</button>
+                <button class="btn btn-sm" id="eqCancelBtn">✕ 取消</button>
+            </div>
+            <div class="tip-small">选择目标节点后，类型会根据目标分类自动推荐</div>
+        </div>
+        <table class="data-table" id="edgesDataTable">
+            <thead><tr>
+                <th style="width:40px;">序号</th>
+                <th style="width:50px;">层级</th>
+                <th>来源</th><th>关系</th><th>目标</th>
+                <th style="width:70px;">类型</th><th style="width:80px;">操作</th>
+            </tr></thead>
+            <tbody>
+                ${edgesViewMode==='tree'
+                    ? treeRows.map((r,i) => treeRowHTML(r,i+1)).join('')
+                    : (flatRows.map((e,i) => edgeRowHTML(e,i)).join('') || '<tr><td colspan="7" class="empty-placeholder">暂无关系</td></tr>')}
+            </tbody>
+        </table>
+        ${pagHTML}`;
+
+    // === 事件绑定 ===
+    // 搜索
+    document.getElementById('edgeTableSearch').addEventListener('input', debounce(e => {
+        const kw = e.target.value.toLowerCase();
+        document.querySelectorAll('#edgesDataTable tbody tr').forEach(tr => {
+            tr.style.display = kw ? (tr.textContent.toLowerCase().includes(kw)?'':'none') : '';
+        });
+    }, 200));
+    // 快速添加
+    document.getElementById('addEdgeQuickBtn').onclick = () => {
+        const bar = document.getElementById('edgeQuickAddBar');
+        bar.style.display = bar.style.display==='none'?'block':'none';
+    };
+    document.getElementById('eqCancelBtn').onclick = () => document.getElementById('edgeQuickAddBar').style.display='none';
+    document.getElementById('eqTgt').addEventListener('change', function() {
+        const tgtNode = getNodeById(Number(this.value));
+        if (tgtNode) {
+            const sugType = suggestTypeByCategory(tgtNode.categoryId);
+            document.getElementById('eqType').value = sugType;
+            // 同时建议标签
+            const tgtCat = allApiCategories.find(c => Number(c.id)===Number(tgtNode.categoryId));
+            const labels = { '家人':'亲属', '朋友':'朋友', '同学':'同学', '同事':'同事', '科技公司':'任职', '投资机构':'投资', '社交媒体':'账号', '榜样偶像':'榜样' };
+            if (tgtCat && labels[tgtCat.name]) document.getElementById('eqLabel').value = labels[tgtCat.name];
+        }
+    });
+    // 初始化目标节点类型建议
+    let initTgt = activeNodes.find(n => n.id !== (me?me.id:0));
+    if (initTgt) {
+        document.getElementById('eqTgt').value = initTgt.id;
+        document.getElementById('eqType').value = suggestTypeByCategory(initTgt.categoryId);
+    }
+    document.getElementById('eqSaveBtn').onclick = async () => {
+        const src = Number(document.getElementById('eqSrc').value);
+        const tgt = Number(document.getElementById('eqTgt').value);
+        if (src === tgt) { alert('不能与自己建立关系'); return; }
+        try {
+            await withAuth(() => addEdgeAPI(src, tgt, document.getElementById('eqLabel').value, document.getElementById('eqType').value));
+            document.getElementById('edgeQuickAddBar').style.display = 'none';
+            await refreshDataPanel('edges');
+        } catch(e) { alert('失败: '+e.message); }
+    };
+    document.getElementById('refreshEdgesPanelBtn').onclick = () => refreshDataPanel('edges');
+
+    // inline edit (平铺视图)
+    document.querySelectorAll('#panelEdges .inline-edit').forEach(inp => {
+        inp.addEventListener('change', async () => {
+            try { await withAuth(() => updateEdgeAPI(Number(inp.dataset.id), { [inp.dataset.field]: inp.value })); await refreshDataPanel('edges'); } catch(e) { alert('失败: '+e.message); }
+        });
+    });
+    document.querySelectorAll('#panelEdges .inline-select').forEach(sel => {
+        sel.addEventListener('change', async () => {
+            try { await withAuth(() => updateEdgeAPI(Number(sel.dataset.id), { relation_type: sel.value })); await refreshDataPanel('edges'); } catch(e) { alert('失败: '+e.message); }
+        });
+    });
+}
+
+function editEdgeInlineForm(edgeId) {
+    const e = getEdgeById(edgeId);
+    if (!e) return;
+    const srcName = (getNodeById(e.source)||{}).name || e.source;
+    const tgtName = (getNodeById(e.target)||{}).name || e.target;
+    const newLabel = prompt('修改关系标签', e.label);
+    if (newLabel === null || newLabel === e.label) return;
+    withAuth(() => updateEdgeAPI(edgeId, { label: newLabel })).then(() => refreshDataPanel('edges')).catch(err => alert('失败: '+err.message));
+}
+
+async function quickDeleteEdge(edgeId) {
+    if (!confirm('删除此关系？')) return;
+    try { await withAuth(() => deleteEdgeAPI(edgeId)); await refreshDataPanel('edges'); } catch(e) { alert('失败: '+e.message); }
+}
+
+// ===== 分类管理 =====
+function renderCategoriesPanel() {
+    const parents = allApiCategories.filter(c => Number(c.parent_id) === 0);
+    let html = `<div class="panel-toolbar">
+        <button class="btn btn-primary btn-sm" id="addPrimaryCatBtn">+ 添加一级分类</button>
+        <button class="btn btn-primary btn-sm" id="addSecondaryCatBtn">+ 添加二级分类</button>
+        <button class="btn btn-sm" id="refreshCatsPanelBtn">⟳ 刷新</button>
+    </div><div class="tree-list">`;
+    parents.forEach(p => {
+        const children = allApiCategories.filter(c => Number(c.parent_id) === p.id);
+        const nodeCnt = nodes.filter(n => {
+            return categories.some(c => allApiCategories.find(a => a.id === c.id && Number(a.parent_id) === p.id));
+        }).length;
+        html += `<div class="tree-parent open">
+            <div class="tree-parent-header" onclick="this.parentElement.classList.toggle('open')">
+                <span class="tree-arrow">▶</span>
+                <span class="color-dot" style="background:${p.color||'#94a3b8'};"></span>
+                <span>${escapeHtml(p.name)}</span>
+                <span style="color:#94a3b8;font-size:0.7rem;margin-left:auto;">${children.length} 子类</span>
+                <button class="btn btn-xs" onclick="event.stopPropagation();editCategoryForm(${p.id},'${escapeHtml(p.name)}','${p.color||'#94a3b8'}',0)">✏️</button>
+                <button class="btn btn-xs btn-danger" onclick="event.stopPropagation();deleteCategoryConfirm(${p.id})">🗑</button>
+            </div>
+            <div class="tree-children">`;
+        children.forEach(c => {
+            const subNodeCnt = nodes.filter(n => n.categoryId === c.id).length;
+            html += `<div class="tree-child">
+                <span class="color-dot" style="background:${c.color||'#94a3b8'};"></span>
+                <span>${escapeHtml(c.name)}</span>
+                <span style="color:#94a3b8;font-size:0.7rem;margin-left:auto;">${subNodeCnt} 节点</span>
+                <button class="btn btn-xs" onclick="editCategoryForm(${c.id},'${escapeHtml(c.name)}','${c.color||'#94a3b8'}',${p.id})">✏️</button>
+                <button class="btn btn-xs btn-danger" onclick="deleteCategoryConfirm(${c.id})">🗑</button>
+            </div>`;
+        });
+        html += '</div></div>';
+    });
+    html += '</div>';
+    document.getElementById('panelCategories').innerHTML = html;
+    document.getElementById('addPrimaryCatBtn').onclick = addCategoryForm;
+    document.getElementById('addSecondaryCatBtn').onclick = () => addCategoryForm(true);
+    document.getElementById('refreshCatsPanelBtn').onclick = () => refreshDataPanel('categories');
+}
+
+async function addCategoryForm(isSecondary) {
+    const name = prompt(isSecondary ? '二级分类名称' : '一级分类名称');
+    if (!name) return;
+    let parentId = 0;
+    if (isSecondary) {
+        const parents = allApiCategories.filter(c => Number(c.parent_id) === 0);
+        const priName = prompt('属于哪个一级分类？\n现有: ' + parents.map(p => p.name).join(' / '));
+        if (!priName) return;
+        const found = parents.find(p => p.name === priName);
+        if (found) parentId = found.id;
+        else {
+            const c = await withAuth(() => addCategoryAPI(priName, 0, randomColor()));
+            parentId = c.id;
+        }
+    }
+    try { await withAuth(() => addCategoryAPI(name, parentId, randomColor())); await refreshDataPanel('categories'); } catch(e) { alert('失败: '+e.message); }
+}
+
+async function editCategoryForm(id, name, color, parentId) {
+    const newName = prompt('修改分类名称', name);
+    if (!newName || newName === name) return;
+    try { await withAuth(() => updateCategoryAPI(id, { name: newName })); await refreshDataPanel('categories'); } catch(e) { alert('失败: '+e.message); }
+}
+
+async function deleteCategoryConfirm(id) {
+    if (nodes.some(n => n.categoryId === id && !n.deleted)) { alert('该分类下有节点，无法删除'); return; }
+    if (allApiCategories.some(c => Number(c.parent_id) === id)) { alert('该分类下有子分类，无法删除'); return; }
+    if (!confirm('确认删除此分类？')) return;
+    try { await withAuth(() => deleteCategoryAPI(id)); await refreshDataPanel('categories'); } catch(e) { alert('失败: '+e.message); }
+}
+
+// ===== 快速录入 =====
+let quickRels = [];
+let qaParentId = null;
+
+function renderQuickAddPanel() {
+    const catOpts = categories.map(c => '<option value="'+c.id+'">'+c.primaryName+' → '+c.secondaryName+'</option>').join('');
+    const activeNodes = getActiveNodes();
+    const me = activeNodes.find(n => n.name === '我');
+    if (!qaParentId && me) qaParentId = me.id;
+    const parentOpts = activeNodes.map(n => '<option value="'+n.id+'"'+(n.id===qaParentId?' selected':'')+'>'+escapeHtml(n.name)+'</option>').join('');
+    document.getElementById('panelQuickAdd').innerHTML = `
+        <div style="background:linear-gradient(135deg,#eff6ff,#f0fdf4);border-radius:16px;padding:16px 20px;margin-bottom:16px;border:1px solid #bfdbfe;">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;">
+                <span style="font-size:1rem;">📌</span>
+                <span style="font-weight:600;color:#1e40af;">关联上级节点</span>
+                <span style="font-size:0.7rem;color:#64748b;">（新节点将与选中的上级建立关系）</span>
+            </div>
+            <select id="qaParentNode" style="width:100%;padding:10px;border-radius:10px;border:1px solid #93c5fd;font-size:0.9rem;background:white;">${parentOpts}</select>
+        </div>
+        <div class="quick-add-layout">
+            <div class="quick-add-left">
+                <h4 style="margin-bottom:12px;">📝 新节点信息</h4>
+                <div class="form-group"><label>节点名称 *</label><input type="text" id="qaNodeName" style="width:100%;padding:10px;border-radius:10px;border:1px solid #cbd5e1;font-size:0.9rem;" placeholder="输入姓名或名称" /></div>
+                <div class="form-group"><label>所属分类</label><select id="qaNodeCat" style="width:100%;padding:10px;border-radius:10px;border:1px solid #cbd5e1;font-size:0.9rem;">${catOpts}</select></div>
+                <div class="form-group"><label>节点详情</label><textarea id="qaNodeDetail" rows="2" style="width:100%;padding:10px;border-radius:10px;border:1px solid #cbd5e1;font-size:0.85rem;" placeholder="可选备注信息"></textarea></div>
+            </div>
+            <div class="quick-add-right">
+                <h4 style="margin-bottom:12px;">🔗 自动生成关系</h4>
+                <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:14px;">
+                    <div class="form-group"><label>关系标签</label><input type="text" id="qaRelLabel" value="关联" style="width:100%;padding:8px;border-radius:8px;border:1px solid #cbd5e1;font-size:0.85rem;" /></div>
+                    <div class="form-group"><label>关系类型 <span style="font-size:0.7rem;color:#64748b;">（根据分类自动推荐）</span></label>
+                        <select id="qaRelType" style="width:100%;padding:8px;border-radius:8px;border:1px solid #cbd5e1;font-size:0.85rem;">${TYPE_OPTS_HTML}</select>
+                    </div>
+                    <div class="form-group"><label>方向</label>
+                        <select id="qaRelDir" style="width:100%;padding:8px;border-radius:8px;border:1px solid #cbd5e1;font-size:0.85rem;">
+                            <option value="parent2new">上级 → 新节点（默认）</option>
+                            <option value="new2parent">新节点 → 上级</option>
+                        </select>
+                    </div>
+                    <div class="tip-small" style="margin-top:6px;">
+                        上级 <span id="qaPreviewSrc">-</span> 
+                        <span style="color:#3b82f6;font-weight:500;" id="qaPreviewRel">关联</span> 
+                        <span id="qaPreviewTgt">新节点</span>
+                    </div>
+                </div>
+                <div style="margin-top:12px;">
+                    <h4 style="margin-bottom:8px;">🔗 额外关联 <button class="btn btn-xs" id="qaAddRelBtn">+ 添加下级</button></h4>
+                    <div id="qaRelContainer"></div>
+                </div>
+            </div>
+        </div>
+        <div class="panel-toolbar" style="margin-top:16px;">
+            <button class="btn btn-primary" id="qaSubmitBtn" style="padding:10px 30px;">✅ 一步创建（节点 + 关系）</button>
+            <button class="btn" id="qaClearBtn">🗑 清空</button>
+        </div>`;
+
+    // 分类变更自动推荐类型和标签
+    document.getElementById('qaNodeCat').addEventListener('change', function() {
+        const catId = Number(this.value);
+        const sugType = suggestTypeByCategory(catId);
+        document.getElementById('qaRelType').value = sugType;
+        const cat = allApiCategories.find(c => Number(c.id) === catId);
+        const labels = { '家人':'亲属', '朋友':'朋友', '同学':'同学', '同事':'同事', '科技公司':'任职', '投资机构':'投资', '社交媒体':'账号', '榜样偶像':'榜样' };
+        if (cat && labels[cat.name]) document.getElementById('qaRelLabel').value = labels[cat.name];
+        updateQAPreview();
+    });
+    // 初始化类型建议
+    setTimeout(() => {
+        const initCat = Number(document.getElementById('qaNodeCat').value);
+        if (initCat) {
+            document.getElementById('qaRelType').value = suggestTypeByCategory(initCat);
+        }
+    }, 50);
+
+    function updateQAPreview() {
+        const parentId = Number(document.getElementById('qaParentNode').value);
+        const parentNode = getNodeById(parentId);
+        const dir = document.getElementById('qaRelDir').value;
+        const label = document.getElementById('qaRelLabel').value;
+        document.getElementById('qaPreviewSrc').textContent = parentNode ? parentNode.name : '上级';
+        document.getElementById('qaPreviewRel').textContent = label;
+        document.getElementById('qaPreviewTgt').textContent = document.getElementById('qaNodeName').value || '新节点';
+    }
+    document.getElementById('qaRelLabel').addEventListener('input', updateQAPreview);
+    document.getElementById('qaRelDir').addEventListener('change', updateQAPreview);
+    document.getElementById('qaNodeName').addEventListener('input', updateQAPreview);
+    document.getElementById('qaParentNode').addEventListener('change', updateQAPreview);
+    updateQAPreview();
+
+    document.getElementById('qaAddRelBtn').onclick = () => {
+        quickRels.push({ targetId: 0, label: '关联', type: 'friend' });
+        renderQuickRels();
+    };
+    document.getElementById('qaSubmitBtn').onclick = quickSubmit;
+    document.getElementById('qaClearBtn').onclick = () => { quickRels = []; document.getElementById('qaNodeName').value = ''; document.getElementById('qaNodeDetail').value = ''; renderQuickRels(); };
+    renderQuickRels();
+}
+
+function renderQuickRels() {
+    const nodeOpts = getActiveNodes().map(n => '<option value="'+n.id+'">'+escapeHtml(n.name)+'</option>').join('');
+    const c = document.getElementById('qaRelContainer');
+    if (!c) return;
+    c.innerHTML = quickRels.map((rel, i) => `
+        <div class="rel-row">
+            <select class="qr-target" data-i="${i}" style="flex:1;padding:6px;border-radius:8px;border:1px solid #cbd5e1;">${'<option value="0">选择目标节点</option>'+nodeOpts}</select>
+            <input class="qr-label" data-i="${i}" value="${escapeHtml(rel.label)}" placeholder="标签" style="width:80px;padding:6px;border-radius:8px;border:1px solid #cbd5e1;" />
+            <select class="qr-type" data-i="${i}" style="padding:6px;border-radius:8px;border:1px solid #cbd5e1;">${TYPE_OPTS_HTML}</select>
+            <button class="btn btn-xs btn-danger" onclick="quickRels.splice(${i},1);renderQuickRels();">✕</button>
+        </div>`).join('');
+    document.querySelectorAll('.qr-target').forEach(sel => {
+        const i = Number(sel.dataset.i);
+        if (quickRels[i]) sel.value = quickRels[i].targetId;
+        sel.addEventListener('change', () => { quickRels[i].targetId = Number(sel.value); });
+    });
+    document.querySelectorAll('.qr-label').forEach(inp => {
+        const i = Number(inp.dataset.i);
+        inp.addEventListener('change', () => { quickRels[i].label = inp.value; });
+    });
+    document.querySelectorAll('.qr-type').forEach(sel => {
+        const i = Number(sel.dataset.i);
+        sel.value = quickRels[i].type;
+        sel.addEventListener('change', () => { quickRels[i].type = sel.value; });
+    });
+}
+
+async function quickSubmit() {
+    const name = document.getElementById('qaNodeName').value.trim();
+    if (!name) { alert('请填写节点名称'); return; }
+    const catId = Number(document.getElementById('qaNodeCat').value) || (categories[0]?.id || 0);
+    const detail = document.getElementById('qaNodeDetail').value;
+    const parentId = Number(document.getElementById('qaParentNode').value);
+    const relLabel = document.getElementById('qaRelLabel').value || '关联';
+    const relType = document.getElementById('qaRelType').value;
+    const relDir = document.getElementById('qaRelDir').value;
+    try {
+        const newNode = await withAuth(() => addNodeAPI(name, catId, detail));
+        // 创建与上级节点的关系
+        if (parentId) {
+            const src = relDir === 'parent2new' ? parentId : newNode.id;
+            const tgt = relDir === 'parent2new' ? newNode.id : parentId;
+            await withAuth(() => addEdgeAPI(src, tgt, relLabel, relType));
+        }
+        // 额外的下级关联
+        for (const rel of quickRels) {
+            if (rel.targetId) await withAuth(() => addEdgeAPI(newNode.id, rel.targetId, rel.label, rel.type));
+        }
+        qaParentId = parentId;
+        quickRels = [];
+        document.getElementById('qaNodeName').value = '';
+        document.getElementById('qaNodeDetail').value = '';
+        renderQuickRels();
+        await refreshDataPanel('quickAdd');
+        alert('✅ 创建成功！节点已关联到上级。');
+    } catch(e) { alert('失败: '+e.message); }
+}
+
+// ===== 关系探索 =====
+function renderPathExplorerPanel() {
+    const activeNodes = getActiveNodes();
+    const opts = activeNodes.map(n => '<option value="'+n.id+'">'+escapeHtml(n.name)+'</option>').join('');
+    document.getElementById('panelPathExplorer').innerHTML = `
+        <h3>🔍 多层级关系链探索</h3>
+        <div style="display:flex;gap:12px;margin:16px 0;flex-wrap:wrap;align-items:center;">
+            <select id="pathStart" style="flex:1;padding:10px;border-radius:10px;border:1px solid #cbd5e1;">${opts}</select>
+            <span style="font-weight:bold;color:#3b82f6;">→</span>
+            <select id="pathEnd" style="flex:1;padding:10px;border-radius:10px;border:1px solid #cbd5e1;">${opts}</select>
+            <button class="btn btn-primary" id="findPathBtn">查询路径</button>
+        </div>
+        <div id="pathResults"></div>`;
+    document.getElementById('findPathBtn').onclick = () => {
+        const s = Number(document.getElementById('pathStart').value);
+        const e = Number(document.getElementById('pathEnd').value);
+        if (!s || !e || s === e) { alert('请选择不同的起止节点'); return; }
+        const paths = findAllPaths(s, e, 5);
+        const c = document.getElementById('pathResults');
+        if (!paths.length) { c.innerHTML = '<div class="empty-placeholder">未找到路径</div>'; return; }
+        c.innerHTML = `<div><strong>找到 ${paths.length} 条路径（深度≤5）</strong></div>` +
+            paths.map(p => {
+                let str = '';
+                for (let i=0;i<p.nodes.length;i++) {
+                    const n = getActiveNodes().find(x => x.id === p.nodes[i]);
+                    str += `<span class="path-step">${n?n.name:p.nodes[i]}</span>`;
+                    if (i < p.edges.length) str += `<span style="margin:0 4px;">→[${escapeHtml(p.edges[i].label)}]→</span>`;
+                }
+                return `<div class="path-item">${str}</div>`;
+            }).join('');
+    };
+}
+
+function findAllPaths(startId, endId, maxDepth = 5) {
+    const adj = new Map();
+    getActiveNodes().forEach(n => adj.set(n.id, []));
+    getActiveEdges().forEach(e => {
+        if (!adj.has(e.source)) adj.set(e.source, []);
+        if (!adj.has(e.target)) adj.set(e.target, []);
+        adj.get(e.source).push({ target: e.target, label: e.label, type: e.type });
+        adj.get(e.target).push({ target: e.source, label: e.label, type: e.type });
+    });
+    const paths = [];
+    function dfs(cur, end, visited, pathNodes, pathEdges) {
+        if (pathNodes.length > maxDepth) return;
+        if (cur === end) { paths.push({ nodes: [...pathNodes], edges: [...pathEdges] }); return; }
+        for (const nb of (adj.get(cur)||[])) {
+            if (!visited.has(nb.target)) {
+                visited.add(nb.target); pathNodes.push(nb.target); pathEdges.push({ source: cur, target: nb.target, label: nb.label, type: nb.type });
+                dfs(nb.target, end, visited, pathNodes, pathEdges);
+                pathNodes.pop(); pathEdges.pop(); visited.delete(nb.target);
+            }
+        }
+    }
+    dfs(startId, endId, new Set([startId]), [startId], []);
+    return paths;
+}
+
+// ===== 导入导出 =====
+function renderImportExportPanel() {
+    document.getElementById('panelImportExport').innerHTML = `
+        <h3 style="margin-bottom:12px;">📤 导出数据</h3>
+        <button class="btn btn-primary" id="exportNowBtn">📥 导出 JSON 文件</button>
+        <hr />
+        <h3 style="margin-bottom:12px;">📥 导入数据</h3>
+        <textarea id="jsonImportArea" rows="6" placeholder="粘贴 JSON 数据..." style="width:100%;padding:12px;border-radius:12px;border:1px solid #cbd5e1;font-size:0.8rem;font-family:monospace;"></textarea>
+        <button class="btn btn-primary" id="importNowBtn" style="margin-top:8px;">📤 导入并替换</button>
+        <hr />
+        <h3 style="margin-bottom:12px;">📋 批量文本导入</h3>
+        <p style="font-size:0.8rem;color:#64748b;">节点：每行 "名称,二级分类,详情"</p>
+        <textarea id="batchNodesInput" rows="3" placeholder="张三,朋友,大学同学" style="width:100%;padding:12px;border-radius:12px;border:1px solid #cbd5e1;font-size:0.8rem;"></textarea>
+        <button class="btn" id="execBatchNodesBtn" style="margin-top:8px;">批量添加节点</button>
+        <p style="font-size:0.8rem;color:#64748b;margin-top:12px;">关系：每行 "源名称,目标名称,标签,类型"</p>
+        <textarea id="batchEdgesInput" rows="3" placeholder="张三,李四,同事,colleague" style="width:100%;padding:12px;border-radius:12px;border:1px solid #cbd5e1;font-size:0.8rem;"></textarea>
+        <button class="btn" id="execBatchEdgesBtn" style="margin-top:8px;">批量添加关系</button>`;
+    document.getElementById('exportNowBtn').onclick = exportJSON;
+    document.getElementById('importNowBtn').onclick = importJSON;
+    document.getElementById('execBatchNodesBtn').onclick = batchAddNodes;
+    document.getElementById('execBatchEdgesBtn').onclick = batchAddEdges;
+}
+
+function exportJSON() {
+    const data = { categories, nodes, edges };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'relation_data.json'; a.click(); URL.revokeObjectURL(a.href);
+}
+
+async function importJSON() {
+    if (!authToken) { alert('请先登录'); showLoginModal(); return; }
+    try {
+        const d = JSON.parse(document.getElementById('jsonImportArea').value);
+        if (!confirm('⚠️ 此操作将清空现有数据并导入新数据，确定继续？')) return;
+        for (const cat of (d.categories || [])) await addCategoryAPI(cat.secondaryName || cat.name || cat.primaryName, 0, cat.color || '#409EFF');
+        await loadDataFromAPI();
+        const nameToId = {};
+        for (const node of (d.nodes || [])) { if (node.deleted) continue; const r = await addNodeAPI(node.name, node.categoryId||categories[0]?.id||1, node.detail||''); nameToId[node.id]=r.id; }
+        for (const edge of (d.edges || [])) { if (edge.deleted) continue; const s=nameToId[edge.source], t=nameToId[edge.target]; if(s&&t) await addEdgeAPI(s,t,edge.label,edge.type); }
+        await refreshDataPanel('importExport');
+        alert('导入成功');
+    } catch(e) { alert('导入失败: '+e.message); }
+}
+
+async function batchAddNodes() {
+    const lines = document.getElementById('batchNodesInput').value.split('\n').filter(l => l.trim());
+    try {
+        for (const line of lines) {
+            const parts = line.split(',').map(p=>p.trim());
+            if (parts[0] && parts[1]) {
+                const cat = categories.find(c => c.secondaryName === parts[1]);
+                await withAuth(() => addNodeAPI(parts[0], cat ? cat.id : categories[0]?.id || 1, parts[2] || ''));
+            }
+        }
+        await refreshDataPanel('importExport');
+        alert('批量添加完成');
+    } catch(e) { alert('失败: '+e.message); }
+}
+
+async function batchAddEdges() {
+    const lines = document.getElementById('batchEdgesInput').value.split('\n').filter(l => l.trim());
+    try {
+        await loadDataFromAPI();
+        for (const line of lines) {
+            const parts = line.split(',').map(p=>p.trim());
+            if (parts.length >= 2) {
+                const s = getNodeIdByName(parts[0]), t = getNodeIdByName(parts[1]);
+                if (s && t) await withAuth(() => addEdgeAPI(s, t, parts[2] || '关联', parts[3] || 'friend'));
+            }
+        }
+        await refreshDataPanel('importExport');
+        alert('批量添加完成');
+    } catch(e) { alert('失败: '+e.message); }
+}
+
+// ===== 回收站 =====
+function renderRecyclePanel() {
+    const deleted = nodes.filter(n => n.deleted);
+    document.getElementById('panelRecycle').innerHTML = `
+        <div class="panel-toolbar">
+            <button class="btn btn-primary btn-sm" id="batchRestoreBtn">✅ 批量恢复</button>
+            <button class="btn btn-danger btn-sm" id="batchForceDelBtn">💀 永久删除</button>
+            <button class="btn btn-sm" id="refreshRecycleBtn">⟳ 刷新</button>
+        </div>
+        <table class="data-table">
+            <thead><tr>
+                <th style="width:32px;"><input type="checkbox" class="chk-all" id="recycleChkAll" /></th>
+                <th>名称</th><th>分类</th><th>详情</th><th style="width:140px;">操作</th>
+            </tr></thead>
+            <tbody>
+                ${deleted.map(n => {
+                    const cat = getCategoryById(n.categoryId);
+                    return `<tr>
+                        <td><input type="checkbox" class="recycle-chk" data-id="${n.id}" /></td>
+                        <td>${escapeHtml(n.name)}</td>
+                        <td>${cat ? cat.primaryName+' → '+cat.secondaryName : '-'}</td>
+                        <td>${escapeHtml((n.detail||'').substring(0,40))}</td>
+                        <td><div class="actions">
+                            <button class="btn btn-xs btn-primary" onclick="quickRestoreNode(${n.id})">↩ 恢复</button>
+                            <button class="btn btn-xs btn-danger" onclick="quickForceDeleteNode(${n.id})">💀</button>
+                        </div></td>
+                    </tr>`;
+                }).join('') || '<tr><td colspan="5" class="empty-placeholder">回收站为空 🎉</td></tr>'}
+            </tbody>
+        </table>`;
+    document.getElementById('recycleChkAll').onchange = function() {
+        document.querySelectorAll('.recycle-chk').forEach(cb => cb.checked = this.checked);
+    };
+    document.getElementById('batchRestoreBtn').onclick = batchRestoreNodes;
+    document.getElementById('batchForceDelBtn').onclick = batchForceDeleteNodes;
+    document.getElementById('refreshRecycleBtn').onclick = () => refreshDataPanel('recycle');
+    updateNavBadges();
+}
+
+async function quickRestoreNode(id) {
+    try { await withAuth(() => restoreNodeAPI(id)); await refreshDataPanel('recycle'); } catch(e) { alert('失败: '+e.message); }
+}
+
+async function quickForceDeleteNode(id) {
+    if (!confirm('⚠️ 永久删除后无法恢复，确定？')) return;
+    try { await withAuth(() => forceDeleteNodeAPI(id)); await refreshDataPanel('recycle'); } catch(e) { alert('失败: '+e.message); }
+}
+
+async function batchRestoreNodes() {
+    const checked = [...document.querySelectorAll('.recycle-chk:checked')].map(cb => Number(cb.dataset.id));
+    if (!checked.length) return;
+    if (!confirm(`恢复 ${checked.length} 个节点？`)) return;
+    try { for (const id of checked) await withAuth(() => restoreNodeAPI(id)); await refreshDataPanel('recycle'); } catch(e) { alert('失败: '+e.message); }
+}
+
+async function batchForceDeleteNodes() {
+    const checked = [...document.querySelectorAll('.recycle-chk:checked')].map(cb => Number(cb.dataset.id));
+    if (!checked.length) return;
+    if (!confirm(`⚠️ 永久删除 ${checked.length} 个节点，无法恢复！确定？`)) return;
+    try { for (const id of checked) await withAuth(() => forceDeleteNodeAPI(id)); await refreshDataPanel('recycle'); } catch(e) { alert('失败: '+e.message); }
+}
+
+// ===== 导航切换 =====
+function switchPanel(panelName) {
+    currentPanel = panelName;
+    document.querySelectorAll('.data-sidebar .nav-item').forEach(n => n.classList.remove('active'));
+    const navItem = document.querySelector(`.data-sidebar .nav-item[data-panel="${panelName}"]`);
+    if (navItem) navItem.classList.add('active');
+    document.querySelectorAll('.data-main .panel').forEach(p => p.classList.remove('active'));
+    const panel = document.getElementById('panel' + panelName.charAt(0).toUpperCase() + panelName.slice(1));
+    if (panel) panel.classList.add('active');
+    renderCurrentPanel();
+}
+
+function renderCurrentPanel() {
+    switch (currentPanel) {
+        case 'dashboard': renderDashboard(); break;
+        case 'nodes': renderNodesPanel(); break;
+        case 'edges': renderEdgesPanel(); break;
+        case 'categories': renderCategoriesPanel(); break;
+        case 'quickAdd': renderQuickAddPanel(); break;
+        case 'pathExplorer': renderPathExplorerPanel(); break;
+        case 'importExport': renderImportExportPanel(); break;
+        case 'recycle': renderRecyclePanel(); break;
+    }
+}
+
+async function refreshDataPanel(panelName) {
+    await loadDataFromAPI();
+    if (currentChart) {
+        renderGraphWithHighlight(currentHighlight, currentPrimaryFilter);
+        if (currentHighlight) { const n = getActiveNodes().find(x => x.id === currentHighlight); if (n) renderDetailPanel(currentHighlight, n.name, n.detail, n.categoryId); }
+        else { const me = getActiveNodes().find(n => n.name === '我'); if (me) renderDetailPanel(me.id, me.name, me.detail, me.categoryId); }
+    }
+    renderQuickFilterBar();
+    if (currentPanel === panelName || !panelName) renderCurrentPanel();
+    updateNavBadges();
+}
+
+function updateNavBadges() {
+    document.getElementById('navBadgeNodes').textContent = getActiveNodes().length;
+    document.getElementById('navBadgeRecycle').textContent = nodes.filter(n => n.deleted).length;
+}
+
+// ===== Auth =====
+async function withAuth(fn) {
+    if (!authToken) { showLoginModal(); throw new Error('请先登录'); }
+    try { return await fn(); } catch (e) { if (e.message && e.message.includes('未授权')) { logoutAPI(); showLoginModal(); throw new Error('登录已过期'); } throw e; }
+}
+function showLoginModal() { document.getElementById('loginModal').style.display = 'flex'; document.getElementById('loginError').style.display = 'none'; }
+function updateAuthUI() {
+    const s = document.getElementById('authStatus'), b = document.getElementById('loginBtn');
+    if (authToken) { s.style.display='inline'; s.textContent='👤 '+ (localStorage.getItem('rm_username')||'admin'); b.textContent='🚪 退出'; }
+    else { s.style.display='none'; b.textContent='🔐 登录管理'; }
+}
+
+// ===== 工具 =====
+function escapeHtml(str) { if (!str) return ''; return String(str).replace(/[&<>]/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[m])); }
+function randomColor() { return '#' + Math.floor(Math.random()*16777215).toString(16).padStart(6,'0'); }
+function debounce(fn, ms) { let t; return (...args) => { clearTimeout(t); t = setTimeout(()=>fn(...args), ms); }; }
+
+// ===== 初始化 =====
+async function init() {
+    await loadDataFromAPI();
+    const dom = document.getElementById('relationGraph');
+    currentChart = echarts.init(dom);
+    renderGraphWithHighlight(null, null);
+    const me = getActiveNodes().find(n => n.name === '我');
+    if (me) renderDetailPanel(me.id, me.name, me.detail, me.categoryId);
+    renderQuickFilterBar();
+    updateAuthUI();
+    updateNavBadges();
+
+    // 图谱点击
+    currentChart.on('click', params => { if (params.dataType === 'node') focusOnNode(Number(params.data.id)); });
+
+    // 重置高亮
+    document.getElementById('resetGraphViewBtn').onclick = () => {
+        currentHighlight = null; currentPrimaryFilter = null;
+        renderGraphWithHighlight(null, null);
+        const m = getActiveNodes().find(n => n.name === '我');
+        if (m) renderDetailPanel(m.id, m.name, m.detail, m.categoryId);
+        renderQuickFilterBar();
+    };
+
+    // 搜索节点
+    document.getElementById('searchNodeBtn').onclick = () => {
+        const kw = document.getElementById('nodeSearchInput').value.trim();
+        if (kw) { const f = getActiveNodes().find(n => n.name.includes(kw)); if (f) focusOnNode(f.id); else alert('未找到'); }
+    };
+
+    // 数据管理模态框
+    const modal = document.getElementById('dataModal');
+    document.getElementById('openDataBtn').onclick = () => { modal.style.display = 'flex'; switchPanel('dashboard'); };
+    document.getElementById('closeModalBtn').onclick = () => modal.style.display = 'none';
+    window.onclick = e => { if (e.target === modal) modal.style.display = 'none'; };
+
+    // 侧边栏导航
+    document.querySelectorAll('.data-sidebar .nav-item').forEach(item => {
+        item.addEventListener('click', () => switchPanel(item.dataset.panel));
+    });
+
+    // 登录
+    document.getElementById('loginBtn').onclick = () => { if (authToken) { if (confirm('退出？')) { logoutAPI(); updateAuthUI(); } } else showLoginModal(); };
+    document.getElementById('closeLoginBtn').onclick = () => document.getElementById('loginModal').style.display = 'none';
+    document.getElementById('doLoginBtn').onclick = async () => {
+        const u = document.getElementById('loginUsername').value.trim(), p = document.getElementById('loginPassword').value;
+        try { await loginAPI(u, p); document.getElementById('loginModal').style.display = 'none'; updateAuthUI(); alert('登录成功！'); } catch(e) { document.getElementById('loginError').textContent = e.message; document.getElementById('loginError').style.display = 'block'; }
+    };
+
+    document.getElementById('loadingOverlay').style.display = 'none';
+}
+
+init();
+</script>
+</body>
+</html>
