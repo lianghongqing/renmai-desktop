@@ -43,7 +43,7 @@ h1 { font-size: 1.8rem; font-weight: 600; background: linear-gradient(135deg, #1
 .close-modal { font-size: 28px; cursor: pointer; background: none; border: none; }
 
 /* ===== 数据管理中心侧边栏布局 ===== */
-.data-mgmt { padding: 0 !important; overflow: hidden !important; display: flex; flex-direction: column; }
+.data-mgmt { padding: 0 !important; overflow: hidden !important; display: flex; flex-direction: column; height: 85vh; }
 .data-mgmt .modal-header { padding: 16px 24px; margin-bottom: 0; flex-shrink: 0; }
 .data-layout { display: flex; flex: 1; overflow: hidden; min-height: 0; }
 .data-sidebar {
@@ -63,9 +63,9 @@ h1 { font-size: 1.8rem; font-weight: 600; background: linear-gradient(135deg, #1
     padding: 1px 8px; border-radius: 20px; min-width: 22px; text-align: center;
 }
 
-.data-main { flex: 1; padding: 20px 24px; overflow-y: auto; background: #f8fafc; }
+.data-main { flex: 1; overflow-y: auto; background: #f8fafc; display: flex; flex-direction: column; min-height: 0; }
 .data-main .panel { display: none; }
-.data-main .panel.active { display: block; }
+.data-main .panel.active { display: block; padding: 20px 24px; min-height: 100%; }
 
 /* 统计卡片 */
 .stats-row { display: flex; gap: 16px; margin-bottom: 24px; }
