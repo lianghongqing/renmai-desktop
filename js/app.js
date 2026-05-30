@@ -283,8 +283,7 @@ function renderDetailPanel(nodeId, nodeName, nodeDetail, nodeCategoryId) {
     if (node && node.title) fields.push({ icon: '💼', label: '职位', val: node.title });
     if (node && node.company) fields.push({ icon: '🏢', label: '公司', val: node.company });
     if (node && node.phone) fields.push({ icon: '📞', label: '电话', val: node.phone });
-    if (node && node.email) fields.push({ icon: '📧', label: '邮箱', val: node.email });
-    if (node && node.wechat) fields.push({ icon: '💬', label: '微信', val: node.wechat });
+    // 邮箱和微信在详情面板中隐藏（字段保留，仅不展示）
     if (node && node.tags) fields.push({ icon: '🏷️', label: '标签', val: node.tags });
     if (node && node.importance) {
         const stars = '⭐'.repeat(node.importance) + '☆'.repeat(5 - node.importance);
@@ -310,7 +309,7 @@ function renderDetailPanel(nodeId, nodeName, nodeDetail, nodeCategoryId) {
         '<div class="category-card"><div class="category-header">📌 层级归属</div><div>' + hierarchy + '</div></div>' +
         infoCardHTML + detailHtml +
         '<div class="category-card"><div class="category-header">👥 同事·朋友·同学 (' + friendClassmate.length + ')</div><div class="relation-items">' + (friendClassmate.map(f => '<span class="relation-bubble">' + f.name + ' · ' + f.relation + '</span>').join('') || '<div class="empty-placeholder">暂无</div>') + '</div></div>' +
-        '<div class="category-card"><div class="category-header">🏠 家庭关系 (' + family.length + ')</div><div class="relation-items">' + (family.map(f => '<span class="relation-bubble">' + f.name + ' · ' + f.relation + '</span>').join('') || '<div class="empty-placeholder">暂无</div>') + '</div></div>' +
+        '<div class="category-card"><div class="category-header">🏠 家庭关系 (' + family.length + ')</div><div class="company-list">' + (family.map(f => '<div class="company-item"><span>' + escapeHtml(f.name) + '</span><span class="relation-badge">' + escapeHtml(f.relation) + '</span></div>').join('') || '<div class="empty-placeholder">暂无</div>') + '</div></div>' +
         '<div class="category-card"><div class="category-header">🏢 公司关系 (' + company.length + ')</div><div class="company-list">' + (company.map(c => '<div class="company-item"><span>' + c.name + '</span><span class="relation-badge">' + c.relation + '</span></div>').join('') || '<div class="empty-placeholder">暂无</div>') + '</div></div>' +
         '<div class="category-card"><div class="category-header">📱 平台账号 (' + platform.length + ')</div><div class="relation-items">' + (platform.map(p => '<span class="relation-bubble">' + p.name + ' · ' + p.relation + '</span>').join('') || '<div class="empty-placeholder">暂无</div>') + '</div></div>';
     document.getElementById('detailName').innerHTML = nodeName;

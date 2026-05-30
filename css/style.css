@@ -35,7 +35,7 @@ h1 { font-size: 1.8rem; font-weight: 600; background: linear-gradient(135deg, #1
 .main-layout { display: flex; gap: 16px; flex-wrap: nowrap; flex: 1; min-height: 0; }
 .graph-container { flex: 2; min-width: 0; background: #ffffffcc; backdrop-filter: blur(4px); border-radius: 1.2rem; padding: 12px; display: flex; flex-direction: column; }
 #relationGraph { width: 100%; flex: 1; min-height: 0; background: #fefefe; border-radius: 1rem; }
-.detail-panel { flex: 1; min-width: 300px; max-width: 380px; background: rgba(255,255,255,0.96); border-radius: 1.2rem; padding: 16px 14px; overflow-y: auto; }
+.detail-panel { flex: 1; min-width: 300px; max-width: 380px; background: rgba(255,255,255,0.96); border-radius: 1.2rem; padding: 16px 14px; overflow-y: auto; overflow-x: hidden; /* 与图谱等高，超出内容可滚动 */ }
 .detail-header { display: flex; justify-content: space-between; border-bottom: 2px solid #e2edf7; padding-bottom: 8px; }
 
 /* Modal base */
@@ -161,7 +161,9 @@ h1 { font-size: 1.8rem; font-weight: 600; background: linear-gradient(135deg, #1
 .category-header { font-size: 1rem; font-weight: 700; color: #2c6e9e; border-left: 4px solid #3b82f6; padding-left: 12px; margin-bottom: 12px; }
 .relation-items { display: flex; flex-wrap: wrap; gap: 10px; }
 .relation-bubble { background: white; border-radius: 40px; padding: 4px 14px; font-size: 0.75rem; border: 1px solid #cfdfed; }
-.company-item { background: white; border-radius: 18px; padding: 8px 12px; margin-bottom: 8px; display: flex; justify-content: space-between; border-left: 3px solid #f59e0b; }
+.company-item { background: white; border-radius: 18px; padding: 8px 12px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; border-left: 3px solid #f59e0b; }
+.company-list { display: flex; flex-direction: column; }
+.relation-badge { background: #eff6ff; color: #2563eb; border-radius: 20px; padding: 2px 10px; font-size: 0.72rem; font-weight: 500; white-space: nowrap; }
 .auth-bar { display: flex; gap: 8px; align-items: center; }
 .auth-user { font-size: 0.8rem; color: #2c7da0; font-weight: 500; }
 .path-item { background: #f8fafc; border-radius: 16px; padding: 10px; margin-bottom: 8px; border-left: 4px solid #2c7da0; }
