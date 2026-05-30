@@ -316,12 +316,50 @@ function renderDetailPanel(nodeId, nodeName, nodeDetail, nodeCategoryId) {
     document.getElementById('detailType').innerText = cat ? cat.secondaryName : '节点';
 }
 
+let _focusTimer = null;
 function focusOnNode(nodeId) {
     const node = getActiveNodes().find(n => n.id === nodeId);
     if (!node) return;
     currentHighlight = nodeId;
     renderGraphWithHighlight(nodeId, currentPrimaryFilter);
     renderDetailPanel(nodeId, node.name, node.detail, node.categoryId);
+
+    // 将点击节点居中到屏幕中央
+    clearTimeout(_focusTimer);
+    _focusTimer = setTimeout(() => {
+        try {
+            const model = currentChart.getModel();
+            const seriesModel = model.getSeriesByIndex(0);
+            if (!seriesModel) return;
+            const graph = seriesModel.getGraph();
+            const targetNode = graph.getNodeById(String(nodeId));
+            if (!targetNode) return;
+            const layout = targetNode.getLayout();
+            if (!layout || layout.x == null) return;
+            const cw = currentChart.getWidth();
+            const ch = currentChart.getHeight();
+            const ox = cw / 2 - layout.x;
+            const oy = ch / 2 - layout.y;
+
+            const opt = currentChart.getOption();
+            const data = (opt.series[0] || {}).data || [];
+            const shifted = data.map(function (d) {
+                return Object.assign({}, d, {
+                    x: (d.x || 0) + ox,
+                    y: (d.y || 0) + oy,
+                    fixed: true
+                });
+            });
+            currentChart.setOption({
+                series: [{
+                    type: 'graph',
+                    layout: 'none',
+                    data: shifted,
+                    links: opt.series[0].links
+                }]
+            }, false);
+        } catch (e) { /* 居中失败静默忽略 */ }
+    }, 500);
 }
 
 function renderQuickFilterBar() {
