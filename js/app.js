@@ -1505,6 +1505,10 @@ async function init() {
     await loadDataFromAPI();
     const dom = document.getElementById('relationGraph');
     currentChart = echarts.init(dom);
+    // flex 布局下容器高度需异步确定，init 后 resize 一次确保尺寸正确
+    setTimeout(() => { currentChart.resize(); }, 50);
+    // 窗口缩放时同步图谱尺寸
+    window.addEventListener('resize', () => { if (currentChart) currentChart.resize(); });
     renderGraphWithHighlight(null, null);
     const me = getActiveNodes().find(n => n.name === '我');
     if (me) renderDetailPanel(me.id, me.name, me.detail, me.categoryId);

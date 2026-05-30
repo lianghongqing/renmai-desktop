@@ -2,15 +2,17 @@
 body {
     font-family: 'Segoe UI', 'PingFang SC', Roboto, 'Helvetica Neue', sans-serif;
     background: linear-gradient(145deg, #f0f4fa 0%, #e6ecf3 100%);
-    min-height: 100vh; padding: 20px;
+    min-height: 100vh; padding: 8px;
+    display: flex; flex-direction: column;
 }
 .dashboard {
-    max-width: 1800px; margin: 0 auto;
+    max-width: 100%; margin: 0 auto; width: 100%;
     background: rgba(255,255,255,0.65); backdrop-filter: blur(2px);
-    border-radius: 2rem; box-shadow: 0 25px 45px -12px rgba(0,0,0,0.25);
-    overflow: hidden; padding: 20px;
+    border-radius: 1.2rem; box-shadow: 0 25px 45px -12px rgba(0,0,0,0.25);
+    overflow: hidden; padding: 12px 16px;
+    flex: 1; display: flex; flex-direction: column;
 }
-.header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; margin-bottom: 20px; }
+.header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; margin-bottom: 10px; flex-shrink: 0; }
 h1 { font-size: 1.8rem; font-weight: 600; background: linear-gradient(135deg, #1a2a3a, #2c5368); -webkit-background-clip: text; background-clip: text; color: transparent; margin-left: 12px; display: inline-block; }
 .sub { color: #5a6e7c; margin-left: 16px; font-size: 0.9rem; border-left: 3px solid #3b82f6; padding-left: 12px; }
 .toolbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
@@ -30,10 +32,10 @@ h1 { font-size: 1.8rem; font-weight: 600; background: linear-gradient(135deg, #1
 .quick-filter { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .filter-chip { background: #eef2ff; padding: 4px 16px; border-radius: 40px; font-size: 0.75rem; cursor: pointer; }
 .filter-chip.active { background: #2c7da0; color: white; }
-.main-layout { display: flex; gap: 24px; flex-wrap: wrap; }
-.graph-container { flex: 2; min-width: 500px; background: #ffffffcc; backdrop-filter: blur(4px); border-radius: 1.5rem; padding: 16px; }
-#relationGraph { width: 100%; height: 550px; background: #fefefe; border-radius: 1.2rem; }
-.detail-panel { flex: 1.2; min-width: 340px; background: rgba(255,255,255,0.96); border-radius: 1.5rem; padding: 20px 18px; overflow-y: auto; max-height: 600px; }
+.main-layout { display: flex; gap: 16px; flex-wrap: nowrap; flex: 1; min-height: 0; }
+.graph-container { flex: 2; min-width: 0; background: #ffffffcc; backdrop-filter: blur(4px); border-radius: 1.2rem; padding: 12px; display: flex; flex-direction: column; }
+#relationGraph { width: 100%; flex: 1; min-height: 0; background: #fefefe; border-radius: 1rem; }
+.detail-panel { flex: 1; min-width: 300px; max-width: 380px; background: rgba(255,255,255,0.96); border-radius: 1.2rem; padding: 16px 14px; overflow-y: auto; }
 .detail-header { display: flex; justify-content: space-between; border-bottom: 2px solid #e2edf7; padding-bottom: 8px; }
 
 /* Modal base */
