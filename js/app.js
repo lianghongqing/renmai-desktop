@@ -377,9 +377,11 @@ function renderDashboard() {
 
         // 最近添加的节点（按 created_at 倒序，fallback 到数组倒序）
         const sorted = activeNodes.slice().sort(function(a, b) {
-            if (a.created_at && b.created_at) return b.created_at.localeCompare(a.created_at);
-            if (a.created_at) return -1;
-            if (b.created_at) return 1;
+            var ta = a.created_at ? String(a.created_at) : '';
+            var tb = b.created_at ? String(b.created_at) : '';
+            if (ta && tb) return tb.localeCompare(ta);
+            if (ta) return -1;
+            if (tb) return 1;
             return 0;
         });
         const recent = sorted.slice(0, 8);
