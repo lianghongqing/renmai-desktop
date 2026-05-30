@@ -360,60 +360,66 @@ function getNodeEdgeCount(nodeId) {
 
 // ===== 仪表盘 =====
 function renderDashboard() {
-    const activeNodes = getActiveNodes();
-    const activeEdges = getActiveEdges();
-    const deletedCount = nodes.filter(n => n.deleted).length;
-    document.getElementById('panelDashboard').innerHTML = `
-        <div class="stats-row">
-            <div class="stat-card">
-                <div class="stat-icon blue">👤</div>
-                <div class="stat-info"><div class="stat-num">${activeNodes.length}</div><div class="stat-label">活跃节点</div></div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-icon green">🔗</div>
-                <div class="stat-info"><div class="stat-num">${activeEdges.length}</div><div class="stat-label">活跃关系</div></div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-icon orange">🏷️</div>
-                <div class="stat-info"><div class="stat-num">${categories.length}</div><div class="stat-label">二级分类</div></div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-icon red">🗑️</div>
-                <div class="stat-info"><div class="stat-num">${deletedCount}</div><div class="stat-label">回收站</div></div>
-            </div>
-        </div>
-        <h3 style="margin-bottom:12px;color:#1e293b;">🕐 最近添加的节点</h3>
-        <table class="data-table">
-            <thead><tr><th>名称</th><th>分类</th><th>重要度</th><th>关联</th><th>职位/公司</th></tr></thead>
-            <tbody>
-                ${(() => {
-                    const sorted = [...activeNodes].sort((a, b) => {
-                        if (a.created_at && b.created_at) return b.created_at.localeCompare(a.created_at);
-                        if (a.created_at) return -1;
-                        if (b.created_at) return 1;
-                        return 0;
-                    });
-                    return sorted.slice(0, 8);
-                })().map(n => {
-                    const cat = getCategoryById(n.categoryId);
-                    const stars = '⭐'.repeat(n.importance||3);
-                    const info = [n.title, n.company].filter(Boolean).join(' / ') || '-';
-                    return `<tr>
-                        <td><span class="clickable" onclick="focusOnNode(${n.id});document.getElementById('dataModal').style.display='none';">${escapeHtml(n.name)}</span></td>
-                        <td>${cat ? cat.primaryName+' → '+cat.secondaryName : '-'}</td>
-                        <td>${stars}</td>
-                        <td>${getNodeEdgeCount(n.id)}</td>
-                        <td style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.75rem;">${escapeHtml(info)}</td>
-                    </tr>`;
-                }).join('') || '<tr><td colspan="5" class="empty-placeholder">暂无节点</td></tr>'}
-            </tbody>
-        </table>
-        <div class="panel-toolbar" style="margin-top:16px;">
-            <button class="btn btn-primary btn-sm" onclick="switchPanel('nodes')">👤 管理节点</button>
-            <button class="btn btn-primary btn-sm" onclick="switchPanel('edges')">🔗 管理关系</button>
-            <button class="btn btn-primary btn-sm" onclick="switchPanel('quickAdd')">⚡ 快速录入</button>
-        </div>`;
-    updateNavBadges();
+    try {
+        const activeNodes = getActiveNodes();
+        const activeEdges = getActiveEdges();
+        const deletedCount = nodes.filter(n => n.deleted).length;
+        const panel = document.getElementById('panelDashboard');
+        if (!panel) return;
+
+        // 统计卡片
+        let html = '<div class="stats-row">';
+        html += '<div class="stat-card"><div class="stat-icon blue">👤</div><div class="stat-info"><div class="stat-num">' + activeNodes.length + '</div><div class="stat-label">活跃节点</div></div></div>';
+        html += '<div class="stat-card"><div class="stat-icon green">🔗</div><div class="stat-info"><div class="stat-num">' + activeEdges.length + '</div><div class="stat-label">活跃关系</div></div></div>';
+        html += '<div class="stat-card"><div class="stat-icon orange">🏷️</div><div class="stat-info"><div class="stat-num">' + categories.length + '</div><div class="stat-label">二级分类</div></div></div>';
+        html += '<div class="stat-card"><div class="stat-icon red">🗑️</div><div class="stat-info"><div class="stat-num">' + deletedCount + '</div><div class="stat-label">回收站</div></div></div>';
+        html += '</div>';
+
+        // 最近添加的节点（按 created_at 倒序，fallback 到数组倒序）
+        const sorted = activeNodes.slice().sort(function(a, b) {
+            if (a.created_at && b.created_at) return b.created_at.localeCompare(a.created_at);
+            if (a.created_at) return -1;
+            if (b.created_at) return 1;
+            return 0;
+        });
+        const recent = sorted.slice(0, 8);
+
+        html += '<h3 style="margin:20px 0 12px;color:#1e293b;">🕐 最近添加的节点</h3>';
+        html += '<table class="data-table"><thead><tr><th>名称</th><th>分类</th><th>重要度</th><th>关联</th><th>职位/公司</th></tr></thead><tbody>';
+        if (recent.length === 0) {
+            html += '<tr><td colspan="5" class="empty-placeholder">暂无节点</td></tr>';
+        } else {
+            for (var i = 0; i < recent.length; i++) {
+                var n = recent[i];
+                var cat = getCategoryById(n.categoryId);
+                var stars = '';
+                for (var s = 0; s < (n.importance || 3); s++) stars += '⭐';
+                var info = [n.title, n.company].filter(Boolean).join(' / ') || '-';
+                var catText = cat ? (escapeHtml(cat.primaryName) + ' → ' + escapeHtml(cat.secondaryName)) : '-';
+                html += '<tr>';
+                html += '<td><span class="clickable" onclick="focusOnNode(' + n.id + ');document.getElementById(\'dataModal\').style.display=\'none\';">' + escapeHtml(n.name) + '</span></td>';
+                html += '<td>' + catText + '</td>';
+                html += '<td>' + stars + '</td>';
+                html += '<td>' + getNodeEdgeCount(n.id) + '</td>';
+                html += '<td style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.75rem;">' + escapeHtml(info) + '</td>';
+                html += '</tr>';
+            }
+        }
+        html += '</tbody></table>';
+
+        html += '<div class="panel-toolbar" style="margin-top:16px;">';
+        html += '<button class="btn btn-primary btn-sm" onclick="switchPanel(\'nodes\')">👤 管理节点</button>';
+        html += '<button class="btn btn-primary btn-sm" onclick="switchPanel(\'edges\')">🔗 管理关系</button>';
+        html += '<button class="btn btn-primary btn-sm" onclick="switchPanel(\'quickAdd\')">⚡ 快速录入</button>';
+        html += '</div>';
+
+        panel.innerHTML = html;
+        updateNavBadges();
+    } catch(e) {
+        var p = document.getElementById('panelDashboard');
+        if (p) p.innerHTML = '<div style="color:red;padding:20px;">仪表盘渲染失败: ' + escapeHtml(e.message) + '</div>';
+        console.error('renderDashboard error:', e);
+    }
 }
 
 // ===== 节点管理 =====
