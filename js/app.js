@@ -316,7 +316,9 @@ function renderDetailPanel(nodeId, nodeName, nodeDetail, nodeCategoryId) {
     document.getElementById('detailType').innerText = cat ? cat.secondaryName : '节点';
 }
 
-let _focusTimer = null;
+let _centerRetries = 0;
+let _centerNodeId = null;
+
 function focusOnNode(nodeId) {
     const node = getActiveNodes().find(n => n.id === nodeId);
     if (!node) return;
@@ -324,42 +326,87 @@ function focusOnNode(nodeId) {
     renderGraphWithHighlight(nodeId, currentPrimaryFilter);
     renderDetailPanel(nodeId, node.name, node.detail, node.categoryId);
 
-    // 将点击节点居中到屏幕中央
-    clearTimeout(_focusTimer);
-    _focusTimer = setTimeout(() => {
-        try {
-            const model = currentChart.getModel();
-            const seriesModel = model.getSeriesByIndex(0);
-            if (!seriesModel) return;
-            const graph = seriesModel.getGraph();
-            const targetNode = graph.getNodeById(String(nodeId));
-            if (!targetNode) return;
-            const layout = targetNode.getLayout();
-            if (!layout || layout.x == null) return;
-            const cw = currentChart.getWidth();
-            const ch = currentChart.getHeight();
-            const ox = cw / 2 - layout.x;
-            const oy = ch / 2 - layout.y;
+    // 居中：等 force 布局稳定后偏移所有节点
+    _centerNodeId = nodeId;
+    _centerRetries = 0;
+    _tryCenterNode();
+}
 
-            const opt = currentChart.getOption();
-            const data = (opt.series[0] || {}).data || [];
-            const shifted = data.map(function (d) {
-                return Object.assign({}, d, {
-                    x: (d.x || 0) + ox,
-                    y: (d.y || 0) + oy,
-                    fixed: true
-                });
-            });
-            currentChart.setOption({
-                series: [{
-                    type: 'graph',
-                    layout: 'none',
-                    data: shifted,
-                    links: opt.series[0].links
-                }]
-            }, false);
-        } catch (e) { /* 居中失败静默忽略 */ }
-    }, 500);
+function _tryCenterNode() {
+    if (_centerRetries > 10) { _centerNodeId = null; return; }
+    _centerRetries++;
+
+    try {
+        var model = currentChart.getModel();
+        var sm = model.getSeriesByIndex(0);
+        if (!sm) { setTimeout(_tryCenterNode, 400); return; }
+        var g = sm.getGraph();
+        var target = g.getNodeById(String(_centerNodeId));
+        if (!target) { setTimeout(_tryCenterNode, 400); return; }
+        var lay = target.getLayout();
+        if (!lay || lay.x == null) { setTimeout(_tryCenterNode, 400); return; }
+
+        var cw = currentChart.getWidth();
+        var ch = currentChart.getHeight();
+        var ox = cw / 2 - lay.x;
+        var oy = ch / 2 - lay.y;
+
+        // 从 graph model 读取所有节点位置（比 getOption().data 可靠）
+        var nodes = g.nodes || [];
+        var shifted = [];
+        var idSet = {};
+        nodes.forEach(function (n) {
+            var nl = n.getLayout();
+            if (nl && nl.x != null) {
+                var sid = String(n.id);
+                shifted.push({ id: sid, x: nl.x + ox, y: nl.y + oy, fixed: true });
+                idSet[sid] = true;
+            }
+        });
+
+        // 合并原始属性（name, category, symbolSize 等）
+        var opt = currentChart.getOption();
+        var origList = (opt.series[0] || {}).data || [];
+        var origMap = {};
+        origList.forEach(function (d) {
+            var key = String(d.id || d.name || '');
+            if (key) origMap[key] = d;
+        });
+
+        var finalData = shifted.map(function (s) {
+            var orig = origMap[s.id] || {};
+            var r = {};
+            for (var k in orig) r[k] = orig[k];
+            r.x = s.x;
+            r.y = s.y;
+            r.fixed = true;
+            return r;
+        });
+
+        // 补回不在 graph model 中的节点
+        origList.forEach(function (d) {
+            var key = String(d.id || d.name || '');
+            if (key && !idSet[key]) {
+                var r = {};
+                for (var k in d) r[k] = d[k];
+                r.fixed = true;
+                finalData.push(r);
+            }
+        });
+
+        currentChart.setOption({
+            series: [{
+                type: 'graph',
+                layout: 'none',
+                data: finalData,
+                links: opt.series[0].links
+            }]
+        }, false);
+
+        _centerNodeId = null;
+    } catch (e) {
+        _centerNodeId = null;
+    }
 }
 
 function renderQuickFilterBar() {
