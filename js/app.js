@@ -17,7 +17,8 @@ async function api(method, path, body) {
     }
     const res = await fetch(url, opts);
     const json = await res.json();
-    if (json.code === 1) throw new Error(json.message || '请求失败');
+    // 后端 code=0 表示成功，非 0（如 400/401/404）表示失败
+    if (json.code !== 0) throw new Error(json.message || '请求失败');
     return json;
 }
 
@@ -28,7 +29,7 @@ async function loginAPI(username, password) {
         body: JSON.stringify({ username, password })
     });
     const json = await res.json();
-    if (json.code === 1) throw new Error(json.message);
+    if (json.code !== 0) throw new Error(json.message || '登录失败');
     authToken = json.data.token;
     localStorage.setItem('rm_auth_token', authToken);
     localStorage.setItem('rm_username', json.data.username);
